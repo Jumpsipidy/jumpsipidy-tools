@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -15,19 +16,65 @@ import (
 type SysInfo struct {
 	OS, Kernel, CPU, GPU, RAM, Disk, Desktop, Host, Arch string
 	Cores                                                int
-	PM                                                   string // winget | apt | dnf | pacman | ""
+	PM                                                   string // winget | apt | dnf | pacman | zypper | rpm-ostree | ""
+	AUR                                                  string // paru | yay | ""
 	HasFlatpak, Admin                                    bool
+	Tags                                                 map[string]bool // see needOK
+	Type                                                 string          // Desktop | Laptop | Virtual machine
+	FreeGB                                               float64         // free space on the system disk, 0 = unknown
 }
 
 func detect() SysInfo {
-	s := SysInfo{Cores: runtime.NumCPU(), Arch: runtime.GOARCH}
+	s := SysInfo{Cores: runtime.NumCPU(), Arch: runtime.GOARCH, Tags: map[string]bool{runtime.GOOS: true}, Type: "Desktop"}
 	s.Host, _ = os.Hostname()
 	if runtime.GOOS == "windows" {
 		detectWindows(&s)
 	} else {
 		detectLinux(&s)
 	}
+	for _, t := range []string{s.PM, s.AUR} {
+		s.Tags[t] = t != ""
+	}
+	if s.AUR != "" {
+		s.Tags["aur"] = true
+	}
+	if s.Tags["laptop"] {
+		s.Type = "Laptop"
+	}
+	if s.Tags["vm"] {
+		s.Type = "Virtual machine"
+	}
+	var gpus []string
+	for _, v := range []string{"nvidia", "amd", "intel"} {
+		if s.Tags[v] {
+			gpus = append(gpus, map[string]string{"nvidia": "NVIDIA", "amd": "AMD", "intel": "Intel"}[v])
+		}
+	}
+	if len(gpus) > 0 {
+		s.Type += " · " + strings.Join(gpus, " + ") + " graphics"
+	}
 	return s
+}
+
+// needOK reports whether this PC matches a Need string: space-separated terms that must
+// all hold; a term is "a|b" (any of them) and "!x" means "not x". Empty = always.
+func needOK(need string, tags map[string]bool) bool {
+	for _, term := range strings.Fields(need) {
+		if neg := strings.HasPrefix(term, "!"); neg {
+			if tags[term[1:]] {
+				return false
+			}
+			continue
+		}
+		any := false
+		for _, alt := range strings.Split(term, "|") {
+			any = any || tags[alt]
+		}
+		if !any {
+			return false
+		}
+	}
+	return true
 }
 
 // psArgs runs PowerShell with an encoded command so quotes never get mangled.
@@ -44,15 +91,28 @@ func detectWindows(s *SysInfo) {
 	out, _ := exec.Command("powershell", psArgs(`$o=Get-CimInstance Win32_OperatingSystem; $c=Get-CimInstance Win32_Processor | Select-Object -First 1
 $g=(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join ', '
 $d=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'"
-[pscustomobject]@{os="$($o.Caption) ($($o.Version))"; cpu=$c.Name.Trim(); gpu=$g; ram=[math]::Round($o.TotalVisibleMemorySize/1MB,1); free=[math]::Round($d.FreeSpace/1GB,1); size=[math]::Round($d.Size/1GB)} | ConvertTo-Json -Compress`)...).Output()
+$ven=(Get-CimInstance Win32_VideoController | ForEach-Object { $_.PNPDeviceID }) -join ','
+$cs=Get-CimInstance Win32_ComputerSystem; $bat=[bool](Get-CimInstance Win32_Battery)
+[pscustomobject]@{os="$($o.Caption) ($($o.Version))"; build=[int]$o.BuildNumber; ven=$ven; model="$($cs.Manufacturer) $($cs.Model)"; bat=$bat; cpu=$c.Name.Trim(); gpu=$g; ram=[math]::Round($o.TotalVisibleMemorySize/1MB,1); free=[math]::Round($d.FreeSpace/1GB,1); size=[math]::Round($d.Size/1GB)} | ConvertTo-Json -Compress`)...).Output()
 	var j struct {
-		OS, CPU, GPU    string
-		RAM, Free, Size float64
+		OS, CPU, GPU, Ven, Model string
+		RAM, Free, Size          float64
+		Build                    int
+		Bat                      bool
 	}
 	if json.Unmarshal(out, &j) == nil {
 		s.OS, s.CPU, s.GPU = j.OS, j.CPU, j.GPU
 		s.RAM = fmt.Sprintf("%.1f GB", j.RAM)
-		s.Disk = diskText(j.Free, j.Size)
+		s.Disk, s.FreeGB = diskText(j.Free, j.Size), j.Free
+		ven := strings.ToUpper(j.Ven)
+		s.Tags["nvidia"], s.Tags["amd"], s.Tags["intel"] = strings.Contains(ven, "VEN_10DE"), strings.Contains(ven, "VEN_1002"), strings.Contains(ven, "VEN_8086")
+		s.Tags["win11"], s.Tags["win10"] = j.Build >= 22000, j.Build > 0 && j.Build < 22000
+		s.Tags["laptop"] = j.Bat
+		s.Tags["vm"] = containsAny(strings.ToLower(j.Model), "virtual", "vmware", "kvm", "qemu", "hyper-v")
+		s.Tags["cpu-intel"], s.Tags["cpu-amd"] = strings.Contains(j.CPU, "Intel"), strings.Contains(j.CPU, "AMD")
+	}
+	if _, err := exec.LookPath("choco"); err == nil {
+		s.Tags["choco"] = true
 	}
 	s.Kernel, s.Desktop = "NT", "Windows shell"
 	if _, err := exec.LookPath("winget"); err == nil {
@@ -61,16 +121,43 @@ $d=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'"
 	s.Admin = exec.Command("net", "session").Run() == nil
 }
 
+func containsAny(s string, subs ...string) bool {
+	for _, x := range subs {
+		if strings.Contains(s, x) {
+			return true
+		}
+	}
+	return false
+}
+
 func detectLinux(s *SysInfo) {
-	s.OS = osRelease()["PRETTY_NAME"]
+	rel := osRelease()
+	s.OS = rel["PRETTY_NAME"]
+	for _, t := range append(strings.Fields(rel["ID"]+" "+rel["ID_LIKE"]+" "+rel["VARIANT_ID"]), strings.FieldsFunc(strings.ToLower(os.Getenv("XDG_CURRENT_DESKTOP")+":"+os.Getenv("XDG_SESSION_TYPE")), func(r rune) bool { return r == ':' })...) {
+		s.Tags[t] = true
+	}
+	vendors := map[string]string{"0x10de": "nvidia", "0x1002": "amd", "0x8086": "intel"}
+	cards, _ := filepath.Glob("/sys/class/drm/card*/device/vendor")
+	for _, c := range cards {
+		if b, err := os.ReadFile(c); err == nil {
+			s.Tags[vendors[strings.TrimSpace(string(b))]] = true
+		}
+	}
+	if bats, _ := filepath.Glob("/sys/class/power_supply/BAT*"); len(bats) > 0 {
+		s.Tags["laptop"] = true
+	}
+	s.Tags["vm"] = exec.Command("systemd-detect-virt", "--vm", "-q").Run() == nil
 	if b, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
 		s.Kernel = strings.TrimSpace(string(b))
 	}
 	if b, err := os.ReadFile("/proc/cpuinfo"); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
-			if k, v, ok := strings.Cut(l, ":"); ok && strings.TrimSpace(k) == "model name" {
+			k, v, ok := strings.Cut(l, ":")
+			switch k = strings.TrimSpace(k); {
+			case ok && k == "vendor_id":
+				s.Tags[map[string]string{"GenuineIntel": "cpu-intel", "AuthenticAMD": "cpu-amd"}[strings.TrimSpace(v)]] = true
+			case ok && k == "model name" && s.CPU == "":
 				s.CPU = strings.TrimSpace(v)
-				break
 			}
 		}
 	}
@@ -97,18 +184,27 @@ func detectLinux(s *SysInfo) {
 		if f := strings.Fields(lines[len(lines)-1]); len(f) >= 4 {
 			total, _ := strconv.ParseFloat(f[1], 64)
 			free, _ := strconv.ParseFloat(f[3], 64)
-			s.Disk = diskText(free/1048576, total/1048576)
+			s.Disk, s.FreeGB = diskText(free/1048576, total/1048576), free/1048576
 		}
 	}
 	s.Desktop = strings.TrimSpace(os.Getenv("XDG_CURRENT_DESKTOP") + " " + os.Getenv("XDG_SESSION_TYPE"))
-	for _, pm := range []string{"apt-get", "dnf", "pacman"} {
+	for _, pm := range []string{"apt-get", "dnf", "pacman", "zypper"} {
 		if _, err := exec.LookPath(pm); err == nil {
 			s.PM = strings.TrimSuffix(pm, "-get")
 			break
 		}
 	}
+	if _, err := os.Stat("/run/ostree-booted"); err == nil {
+		s.PM = "rpm-ostree" // immutable Fedora (Silverblue, Bazzite...)
+	}
+	for _, h := range []string{"paru", "yay"} {
+		if _, err := exec.LookPath(h); err == nil && s.AUR == "" {
+			s.AUR = h
+		}
+	}
 	_, err := exec.LookPath("flatpak")
 	s.HasFlatpak = err == nil
+	s.Tags["flatpak"] = s.HasFlatpak
 	s.Admin = os.Geteuid() == 0
 }
 

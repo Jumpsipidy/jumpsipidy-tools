@@ -25,11 +25,15 @@ const (
 	tabApps = iota
 	tabTweaks
 	tabPresets
+	tabDrivers
 	tabTools
+	tabExp
+	tabSettings
 	tabDebug
+	nTabs
 )
 
-var tabNames = []string{"Apps", "Tweaks", "Presets", "Tools", "Debug"}
+var tabNames = []string{"Apps", "Tweaks", "Presets", "Drivers", "Tools", "Experimental", "Settings", "Debug"}
 
 type (
 	tickMsg time.Time
@@ -41,6 +45,8 @@ type (
 type row struct {
 	header bool
 	cat    string
+	sub    string // on a header: a subgroup header inside cat
+	set    *setting
 	app    *App
 	tw     *Tweak
 	preset int // index into presets, -1 if none
@@ -58,7 +64,7 @@ type model struct {
 	state     map[string]bool
 
 	tab            int
-	cursor, offset [5]int
+	cursor, offset [nTabs]int
 	collapsed      map[string]bool
 	selApps        map[string]bool
 	selTweaks      map[string]bool
@@ -115,8 +121,15 @@ func newModel() *model {
 	return &model{
 		installed: map[string]bool{}, state: loadState(), collapsed: map[string]bool{},
 		selApps: map[string]bool{}, selTweaks: map[string]bool{}, selPresets: map[int]bool{},
-		bootEnd: bootInfoStart + len(infoLabels)*5 + 30,
+		bootEnd: bootEndFrame(),
 	}
+}
+
+func bootEndFrame() int {
+	if cfg.SkipBoot {
+		return 0
+	}
+	return bootInfoStart + len(infoLabels)*5 + 30
 }
 
 func tick() tea.Cmd {
@@ -178,6 +191,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		j := &m.jobs[msg.i]
 		j.State, j.Started = jobRunning, time.Now()
 		m.addLog("▶ %s", j.Name)
+		return m, waitFor(m.ch)
+	case jobViaMsg:
+		m.jobs[msg.i].Via, m.jobs[msg.i].Pct = msg.via, -1
 		return m, waitFor(m.ch)
 	case jobLineMsg:
 		j := &m.jobs[msg.i]
@@ -261,7 +277,7 @@ func (m *model) confirm() tea.Cmd {
 func (m *model) osTweaks() []*Tweak {
 	var out []*Tweak
 	for i := range tweaks {
-		if tweaks[i].OS == runtime.GOOS {
+		if tweaks[i].OS == runtime.GOOS && needOK(tweaks[i].Need, m.sys.Tags) {
 			out = append(out, &tweaks[i])
 		}
 	}
@@ -275,17 +291,36 @@ func (m *model) match(name, desc string) bool {
 
 func (m *model) rows() []row {
 	var rs []row
+	appRows := func(cat string) []row {
+		var items []row
+		for i := range apps {
+			a := &apps[i]
+			if _, ok := appJob(*a, m.sys, false); ok && a.Cat == cat && needOK(a.Need, m.sys.Tags) && m.match(a.Name, a.Desc) {
+				items = append(items, row{cat: cat, sub: a.Sub, app: a, preset: -1})
+			}
+		}
+		return items
+	}
+	// bySub makes each Sub of a tweak category its own group (Drivers, Experimental)
+	bySub := func(cat string) {
+		var subs []string
+		items := map[string][]row{}
+		for _, t := range m.osTweaks() {
+			if t.Cat == cat && m.match(t.Name, t.Desc) {
+				if _, ok := items[t.Sub]; !ok {
+					subs = append(subs, t.Sub)
+				}
+				items[t.Sub] = append(items[t.Sub], row{cat: t.Sub, tw: t, preset: -1})
+			}
+		}
+		for _, sub := range subs {
+			rs = m.group(rs, sub, items[sub])
+		}
+	}
 	switch m.tab {
 	case tabApps:
-		for _, cat := range appCats {
-			var items []row
-			for i := range apps {
-				a := &apps[i]
-				if _, ok := appJob(*a, m.sys, false); ok && a.Cat == cat && m.match(a.Name, a.Desc) {
-					items = append(items, row{cat: cat, app: a, preset: -1})
-				}
-			}
-			rs = m.group(rs, cat, items)
+		for _, cat := range appCats[:len(appCats)-1] {
+			rs = m.group(rs, cat, appRows(cat))
 		}
 	case tabTweaks:
 		for _, cat := range tweakCats[:len(tweakCats)-1] {
@@ -297,10 +332,25 @@ func (m *model) rows() []row {
 			}
 			rs = m.group(rs, cat, items)
 		}
+	case tabDrivers:
+		bySub("Drivers")
 	case tabTools:
 		for _, t := range m.osTweaks() {
 			if t.Cat == "Tools" && m.match(t.Name, t.Desc) {
 				rs = append(rs, row{cat: "Tools", tw: t, preset: -1})
+			}
+		}
+	case tabExp:
+		bySub("Experimental")
+		items := appRows("Beta & nightly")
+		for i := range items {
+			items[i].cat, items[i].sub = "Beta & nightly apps", ""
+		}
+		rs = m.group(rs, "Beta & nightly apps", items)
+	case tabSettings:
+		for i := range settingsList {
+			if st := &settingsList[i]; st.OS == "" || st.OS == runtime.GOOS {
+				rs = append(rs, row{set: st, preset: -1})
 			}
 		}
 	case tabPresets:
@@ -313,13 +363,22 @@ func (m *model) rows() []row {
 	return rs
 }
 
+// group adds a category header, then its items with a subgroup header wherever Sub changes.
 func (m *model) group(rs []row, cat string, items []row) []row {
 	if len(items) == 0 {
 		return rs
 	}
 	rs = append(rs, row{header: true, cat: cat, preset: -1})
-	if !m.collapsed[cat] || m.search != "" {
-		rs = append(rs, items...)
+	if m.collapsed[cat] && m.search == "" {
+		return rs
+	}
+	last := ""
+	for _, it := range items {
+		if it.sub != "" && it.sub != last {
+			rs = append(rs, row{header: true, cat: cat, sub: it.sub, preset: -1})
+		}
+		last = it.sub
+		rs = append(rs, it)
 	}
 	return rs
 }
@@ -338,13 +397,13 @@ func (m *model) presetTweaks(i int) []*Tweak {
 	return out
 }
 
-func (m *model) catItems(cat string) []row {
+func (m *model) catItems(cat, sub string) []row {
 	saved := m.collapsed[cat]
 	m.collapsed[cat] = false
 	defer func() { m.collapsed[cat] = saved }()
 	var out []row
 	for _, r := range m.rows() {
-		if !r.header && r.cat == cat {
+		if !r.header && r.cat == cat && (sub == "" || r.sub == sub) {
 			out = append(out, r)
 		}
 	}
@@ -390,7 +449,7 @@ func (m *model) toggle(r row) {
 		m.setSel(r, !m.isSel(r))
 		return
 	}
-	items := m.catItems(r.cat)
+	items := m.catItems(r.cat, r.sub)
 	all := true
 	for _, it := range items {
 		all = all && m.isSel(it)
@@ -444,7 +503,7 @@ func (m *model) buildJobs() []Job {
 	}
 	var prep []Job
 	for _, j := range jobs {
-		if m.sys.PM == "apt" && j.Root && (strings.Contains(j.Script, "$PMI") || strings.Contains(j.Script, "$PMUP")) {
+		if txt := jobText(j); m.sys.PM == "apt" && j.Root && (strings.Contains(txt, "$PMI") || strings.Contains(txt, "$PMUP")) {
 			prep = append(prep, Job{Name: "Refresh package lists", Kind: "prep", Script: "$SUDO apt-get update", Root: true, Pct: -1})
 			break
 		}
@@ -462,6 +521,14 @@ func (m *model) buildJobs() []Job {
 		}
 	}
 	return append(prep, jobs...)
+}
+
+func jobText(j Job) string {
+	t := j.Script
+	for _, st := range j.Steps {
+		t += "\n" + st.Script
+	}
+	return t
 }
 
 func (m *model) quickTool(id string) {
@@ -497,6 +564,18 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case phaseRunning:
 		if m.done && (s == "enter" || s == "esc" || s == "q" || s == " ") {
 			m.phase = phaseMain
+		}
+		if m.done && s == "r" {
+			m.pending = nil
+			for _, j := range m.jobs {
+				if j.State == jobFailed {
+					j.State, j.Pct, j.Last, j.Via = jobQueued, -1, "", ""
+					m.pending = append(m.pending, j)
+				}
+			}
+			if len(m.pending) > 0 {
+				m.phase = phaseConfirm
+			}
 		}
 		return m, nil
 	}
@@ -536,7 +615,7 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.tab = (m.tab + 1) % len(tabNames)
 	case "shift+tab", "H":
 		m.tab = (m.tab + len(tabNames) - 1) % len(tabNames)
-	case "1", "2", "3", "4", "5":
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		m.tab = int(s[0] - '1')
 	case "d":
 		m.tab = tabDebug
@@ -582,7 +661,9 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.collapsed[rs[*cur].cat] = false
 		}
 	case " ", "x":
-		if *cur < len(rs) {
+		if *cur < len(rs) && rs[*cur].set != nil {
+			m.cycle(rs[*cur].set)
+		} else if *cur < len(rs) {
 			m.toggle(rs[*cur])
 			if !rs[*cur].header && *cur < len(rs)-1 {
 				*cur++ // tick and move on, like a checklist
@@ -621,8 +702,19 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *model) cycle(st *setting) {
+	st.next()
+	if err := saveSettings(); err != nil {
+		m.note = "could not save settings: " + err.Error()
+	}
+}
+
 func (m *model) enter() tea.Cmd {
 	if m.tab == tabDebug {
+		return nil
+	}
+	if rs := m.rows(); m.tab == tabSettings && m.cursor[m.tab] < len(rs) {
+		m.cycle(rs[m.cursor[m.tab]].set)
 		return nil
 	}
 	m.pending = m.buildJobs()
@@ -692,7 +784,9 @@ func (m *model) mouse(e tea.MouseMsg) (tea.Model, tea.Cmd) {
 		i := m.offset[m.tab] + e.Y - listTop
 		if i < len(rs) {
 			m.cursor[m.tab] = i
-			if rs[i].header {
+			if rs[i].set != nil {
+				m.cycle(rs[i].set)
+			} else if rs[i].header && rs[i].sub == "" {
 				m.collapsed[rs[i].cat] = !m.collapsed[rs[i].cat]
 			} else {
 				m.toggle(rs[i])
@@ -738,14 +832,14 @@ func (m *model) overlay(box string) string {
 
 const bootInfoStart = 48
 
-var infoLabels = []string{"OS", "Kernel", "CPU", "GPU", "RAM", "Disk", "Packages", "Access"}
+var infoLabels = []string{"OS", "Kernel", "CPU", "GPU", "Type", "RAM", "Disk", "Packages", "Access"}
 
 func (m *model) infoValues() []string {
 	s := m.sys
 	pm := s.PM
 	switch {
 	case runtime.GOOS == "windows" && pm == "":
-		pm = sRed.Render("winget missing! install \"App Installer\" from the Store")
+		pm = sYellow.Render("winget missing: use Tools → Install / repair winget")
 	case runtime.GOOS != "windows":
 		if pm == "" {
 			pm = "no supported package manager"
@@ -755,6 +849,11 @@ func (m *model) infoValues() []string {
 		} else {
 			pm += " (flatpak gets installed when needed)"
 		}
+		if s.AUR != "" {
+			pm += " + AUR (" + s.AUR + ")"
+		}
+	case s.Tags["choco"]:
+		pm += " + chocolatey"
 	}
 	access := "user (will ask for sudo when needed)"
 	if runtime.GOOS == "windows" {
@@ -764,7 +863,7 @@ func (m *model) infoValues() []string {
 		access = sGreen.Render("administrator")
 	}
 	return []string{orUnknown(s.OS), orUnknown(s.Kernel), fmt.Sprintf("%s (%d threads)", orUnknown(s.CPU), s.Cores),
-		orUnknown(s.GPU), orUnknown(s.RAM), orUnknown(s.Disk), pm, access}
+		orUnknown(s.GPU), s.Type, orUnknown(s.RAM), orUnknown(s.Disk), pm, access}
 }
 
 func (m *model) viewBoot() string {
@@ -922,7 +1021,7 @@ func (m *model) frameView(content []string) string {
 		status = " " + sDim.Render(fmt.Sprintf("log %d lines · ↑↓ PgUp PgDn scroll · file: %s", len(m.log), logPath()))
 	default:
 		n := m.selCount()
-		verb := map[int]string{tabApps: "INSTALL", tabTweaks: "APPLY", tabPresets: "APPLY", tabTools: "RUN"}[m.tab]
+		verb := map[int]string{tabApps: "INSTALL", tabTweaks: "APPLY", tabPresets: "APPLY", tabDrivers: "INSTALL", tabTools: "RUN", tabExp: "APPLY", tabSettings: "SAVED"}[m.tab]
 		btn := fmt.Sprintf(" ▶ %s ", verb)
 		if n > 0 {
 			btn = fmt.Sprintf(" ▶ %s %d ", verb, n)
@@ -941,7 +1040,7 @@ func (m *model) frameView(content []string) string {
 		}
 	}
 	lines = append(lines, pad(status, m.w))
-	hints := " ↑↓ move  Space tick  Enter run  ←→ fold  Tab/1-5 tabs  / search  a all  n none  u update all  r rescan  ? help  q quit"
+	hints := " ↑↓ move  Space tick  Enter run  ←→ fold  Tab/1-8 tabs  / search  a all  n none  u update all  r rescan  ? help  q quit"
 	lines = append(lines, sFaint.Render(ansi.Truncate(hints, m.w, "…")))
 	return strings.Join(lines, "\n")
 }
@@ -984,12 +1083,36 @@ func (m *model) viewRow(r row, active bool) string {
 	if active {
 		mark = lipgloss.NewStyle().Foreground(grad(0, f*2)).Render("▌") + " "
 	}
+	if r.set != nil {
+		name := sText.Render(pad(r.set.Name, 40))
+		if active {
+			name = gradText(pad(r.set.Name, 40), f, true)
+		}
+		return pad(mark+name+sDim.Render(ansi.Truncate(r.set.Desc, max(0, m.w-62), "…")), m.w-15) + " " + sCyan.Render("◀ "+r.set.val()+" ▶")
+	}
+	if r.header && r.sub != "" {
+		n := 0
+		items := m.catItems(r.cat, r.sub)
+		for _, it := range items {
+			if m.isSel(it) {
+				n++
+			}
+		}
+		t := sDim.Render("   ┄ "+r.sub) + sFaint.Render(fmt.Sprintf(" %d", len(items)))
+		if active {
+			t = "   " + gradText("┄ "+r.sub, f, false)
+		}
+		if n > 0 {
+			t += sGreen.Render(fmt.Sprintf(" · %d ticked", n))
+		}
+		return mark + t
+	}
 	if r.header {
 		arrow := "▾"
 		if m.collapsed[r.cat] && m.search == "" {
 			arrow = "▸"
 		}
-		items := m.catItems(r.cat)
+		items := m.catItems(r.cat, "")
 		n := 0
 		for _, it := range items {
 			if m.isSel(it) {
@@ -1030,7 +1153,7 @@ func (m *model) viewRow(r row, active bool) string {
 		}
 		on := m.state[r.tw.ID]
 		switch {
-		case r.tw.Cat == "Tools":
+		case r.tw.Cat == "Tools" || r.tw.Cat == "Drivers":
 			badge = sCyan.Render("▶ run")
 		case !r.tw.Toggle():
 			badge = sYellow.Render("⚠ one-way")
@@ -1041,6 +1164,8 @@ func (m *model) viewRow(r row, active bool) string {
 			badge = sGreen.Render("● ON") + sYellow.Render(" → OFF")
 		case on:
 			badge = sGreen.Render("● ON")
+		case r.tw.Reboot:
+			badge = sDim.Render("○ OFF") + sFaint.Render(" ⟳")
 		case m.isSel(r):
 			badge = sDim.Render("○ OFF") + sGreen.Render(" → ON")
 		default:
@@ -1073,40 +1198,34 @@ func (m *model) viewRow(r row, active bool) string {
 }
 
 func (m *model) method(a App) string {
-	if runtime.GOOS == "windows" {
-		if a.WinCmd != "" {
-			return "built-in"
-		}
-		return "winget"
+	j, _ := appJob(a, m.sys, false)
+	if len(j.Steps) == 0 {
+		return ""
 	}
-	switch {
-	case a.Flatpak != "":
-		return "flatpak"
-	case a.AppImage != "":
-		return "AppImage"
+	l, _, _ := strings.Cut(j.Steps[0].Label, " ")
+	if len(j.Steps) > 1 {
+		l += fmt.Sprintf(" +%d", len(j.Steps)-1)
 	}
-	return m.sys.PM
+	return l
 }
 
 func (m *model) detail(r row) string {
 	switch {
 	case r.header:
+		if r.sub != "" {
+			return "Space ticks everything in " + r.sub
+		}
 		return "Space ticks the whole group · ←/→ or click folds it"
+	case r.set != nil:
+		return r.set.Desc + " · Space / Enter / click changes it"
 	case r.app != nil:
 		a := r.app
-		src := ""
-		switch m.method(*a) {
-		case "winget":
-			src = "winget id " + a.Win
-		case "flatpak":
-			src = "Flathub " + a.Flatpak
-		case "AppImage":
-			src = "latest GitHub release of " + a.AppImage
-		case "built-in":
-			src = "Windows built-in"
-		default:
-			src = m.sys.PM + " package " + a.Native
+		j, _ := appJob(*a, m.sys, false)
+		var tries []string
+		for _, st := range j.Steps {
+			tries = append(tries, st.Label)
 		}
+		src := "tries " + strings.Join(tries, " → ")
 		state := "not installed"
 		if m.installed[a.Name] {
 			state = "installed, Enter updates it to the latest version"
@@ -1118,7 +1237,7 @@ func (m *model) detail(r row) string {
 		if t.Root {
 			extra = " · needs sudo"
 		}
-		if !t.Toggle() && t.Cat != "Tools" {
+		if !t.Toggle() && t.Cat != "Tools" && t.Cat != "Drivers" {
 			extra += " · can't be undone automatically"
 		}
 		return t.Desc + extra
@@ -1229,9 +1348,13 @@ func (m *model) viewJobs() []string {
 		case jobFailed:
 			icon, right = sRed.Render("✗"), sRed.Render(strings.Repeat("━", bw))+sRed.Render(" failed")
 		}
-		name := sText.Render(ansi.Truncate(j.Name, m.w-50, "…"))
+		jn := j.Name
+		if j.Via != "" {
+			jn += " · via " + j.Via
+		}
+		name := sText.Render(ansi.Truncate(jn, m.w-50, "…"))
 		if j.State == jobRunning {
-			name = gradText(ansi.Truncate(j.Name, m.w-50, "…"), f, true)
+			name = gradText(ansi.Truncate(jn, m.w-50, "…"), f, true)
 		}
 		out = append(out, pad("  "+icon+"  "+name, m.w-lipgloss.Width(right)-2)+right)
 		last := j.Last
@@ -1282,6 +1405,10 @@ func (m *model) viewConfirm() string {
 		body = append(body, sYellow.Render("⚠ not running as admin: system tweaks will fail"))
 	case runtime.GOOS == "windows" && m.sys.PM == "":
 		body = append(body, sRed.Render("⚠ winget is missing, app installs will fail"))
+	case m.sys.FreeGB > 0 && m.sys.FreeGB < 3:
+		body = append(body, sRed.Render(fmt.Sprintf("⚠ only %.1f GB free on the system disk: installs will probably fail", m.sys.FreeGB)))
+	case risky(m.pending):
+		body = append(body, sRed.Render("⚠ EXPERIMENTAL: can break things or lower security. Make a backup first."))
 	case root && !m.sys.Admin:
 		body = append(body, sDim.Render("you'll be asked for your sudo password first"))
 	}
@@ -1297,6 +1424,15 @@ func (m *model) viewConfirm() string {
 	m.okBtn = [3]int{x0 + 3, x0 + 3 + lipgloss.Width(ok), y}
 	m.cancelBtn = [3]int{m.okBtn[1] + 3, m.okBtn[1] + 3 + lipgloss.Width(no), y}
 	return b
+}
+
+func risky(js []Job) bool {
+	for _, j := range js {
+		if j.Risky {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *model) viewHelp() string {

@@ -19,7 +19,7 @@ func TestCatalog(t *testing.T) {
 		if !slices.Contains(appCats, a.Cat) {
 			t.Errorf("%s: unknown category %q", a.Name, a.Cat)
 		}
-		if a.Win == "" && a.WinCmd == "" && a.Flatpak == "" && a.AppImage == "" && a.Native == "" && a.NativeBy == nil {
+		if a.Win == "" && a.Choco == "" && a.WinCmd == "" && a.Flatpak == "" && a.AppImage == "" && a.Native == "" && a.NativeBy == nil && a.AUR == "" {
 			t.Errorf("%s: no way to install it anywhere", a.Name)
 		}
 	}
@@ -29,7 +29,7 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("duplicate tweak %q", tw.ID)
 		}
 		ids[tw.ID] = true
-		if !slices.Contains(tweakCats, tw.Cat) || (tw.OS != "windows" && tw.OS != "linux") || tw.Apply == "" {
+		if !slices.Contains(append(tweakCats, "Drivers", "Experimental"), tw.Cat) || (tw.OS != "windows" && tw.OS != "linux") || tw.Apply == "" {
 			t.Errorf("bad tweak %+v", tw.ID)
 		}
 		if tw.Cat == "Tools" && tw.Toggle() {
@@ -45,6 +45,37 @@ func TestCatalog(t *testing.T) {
 				t.Errorf("preset %s: unknown tweak %s", p.Name, id)
 			}
 		}
+	}
+}
+
+func TestNeedOK(t *testing.T) {
+	tags := map[string]bool{"linux": true, "gnome": true, "nvidia": true, "apt": true}
+	for need, want := range map[string]bool{
+		"": true, "gnome": true, "kde": false, "gnome|kde": true, "!kde": true, "!apt": false,
+		"apt nvidia": true, "apt amd|intel": false, "nvidia !rpm-ostree": true,
+	} {
+		if got := needOK(need, tags); got != want {
+			t.Errorf("needOK(%q) = %v, want %v", need, got, want)
+		}
+	}
+}
+
+// Every app job lists its fallbacks in the right order for the platform.
+func TestAppFallbackOrder(t *testing.T) {
+	s := SysInfo{PM: "pacman", AUR: "paru", HasFlatpak: true, Tags: map[string]bool{}}
+	app := App{Name: "X", Flatpak: "org.x.X", Native: "x", AUR: "x-bin", AppImage: "o/x"}
+	j, _ := appJob(app, s, false)
+	var got []string
+	for _, st := range j.Steps {
+		got = append(got, st.Label)
+	}
+	if strings.Join(got, ",") != "flatpak,pacman,AUR (paru),AppImage" {
+		t.Errorf("linux order: %v", got)
+	}
+	s.PM = "rpm-ostree"
+	j, _ = appJob(app, s, false)
+	if j.Steps[len(j.Steps)-1].Label != "rpm-ostree (active after reboot)" {
+		t.Errorf("ostree must layer last: %v", j.Steps)
 	}
 }
 

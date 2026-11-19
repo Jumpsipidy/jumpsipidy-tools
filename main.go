@@ -25,6 +25,7 @@ func main() {
 		logFile = f
 		defer f.Close()
 	}
+	loadSettings()
 	logf("---- jumpsipidy tools %s started (dry-run=%v)", version, dryRun)
 	p := tea.NewProgram(newModel(), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	_, err := p.Run()

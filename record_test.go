@@ -21,14 +21,15 @@ func TestRecord(t *testing.T) {
 		t.Skip("set JUMPSIPIDY_RECORD=<dir> to record")
 	}
 	lipgloss.SetColorProfile(termenv.TrueColor)
-	dryRun = true
+	dryRun, cfg.Retries = true, 0
 	os.MkdirAll(dir, 0o755)
 
 	m := newModel()
 	m.state = map[string]bool{"l-flathub": true, "l-trim": true}
 	m.Update(tea.WindowSizeMsg{Width: 110, Height: 32})
-	m.Update(sysMsg(SysInfo{OS: "Pop!_OS 24.04 LTS", Kernel: "6.17.9", CPU: "AMD Ryzen 7 7800X3D 8-Core Processor", Cores: 16,
-		GPU: "NVIDIA GeForce RTX 4070", RAM: "31.2 GB", Disk: "812 GB free of 1863 GB", PM: "apt", HasFlatpak: true, Desktop: "GNOME wayland"}))
+	m.Update(sysMsg(SysInfo{OS: "CachyOS Linux", Kernel: "6.17.9-cachyos", CPU: "AMD Ryzen 7 7800X3D 8-Core Processor", Cores: 16,
+		GPU: "NVIDIA GeForce RTX 4070", RAM: "31.2 GB", Disk: "812 GB free of 1863 GB", PM: "pacman", AUR: "paru", HasFlatpak: true, Desktop: "GNOME wayland",
+		Type: "Desktop · NVIDIA graphics", Tags: map[string]bool{"linux": true, "pacman": true, "aur": true, "gnome": true, "nvidia": true, "cpu-amd": true, "flatpak": true}}))
 	m.Update(scanMsg{"Firefox": true, "Steam": true, "Git": true})
 
 	n := 0
@@ -59,7 +60,7 @@ func TestRecord(t *testing.T) {
 	// 2. apps: move, tick, search, install with live progress
 	n = 0
 	ticks("apps", 10, 2)
-	for _, k := range []tea.KeyMsg{down, space, space, down, space} {
+	for _, k := range []tea.KeyMsg{down, down, space, space} {
 		key("apps", k, 6)
 	}
 	key("apps", runes("/"), 4)
@@ -101,6 +102,10 @@ func TestRecord(t *testing.T) {
 	key("tweaks", runes("3"), 12)
 	key("tweaks", space, 10)
 	key("tweaks", runes("4"), 14)
-	key("tweaks", runes("5"), 14)
+	key("tweaks", down, 4)
+	key("tweaks", space, 8)
+	key("tweaks", runes("6"), 16)
+	key("tweaks", runes("7"), 12)
+	key("tweaks", runes("8"), 14)
 	key("tweaks", runes("?"), 30)
 }

@@ -35,48 +35,47 @@ Want to look around without changing anything? Add `--dry-run`.
 
 ---
 
-## 📦 Apps — always the latest version
+## 📦 Apps: 177 of them, always the latest version
 
-<img src="docs/apps.gif" alt="Ticking apps, searching, installing with live progress bars" width="800">
+<img src="docs/apps.gif" alt="Ticking apps in subgroups, searching, installing with live progress and an automatic fallback" width="800">
 
-61 apps in 8 groups, **most popular first**: browsers (Chrome, Firefox, Brave, Helium, Zen…), media (VLC, Spotify, OBS…),
-chat, gaming launchers, dev tools, utilities, office, and accessibility (on-screen keyboard included).
+Grouped into categories **and subgroups** (Browsers → Chromium-based / Firefox-based / Privacy, Gaming → Launchers / Tools / Emulators, …),
+**most popular first**.
 
-| On | Installs with | Why |
-|----|---------------|-----|
-| Windows | `winget` | official packages, always the newest version |
-| Linux | Flathub → AppImage → `apt` / `dnf` / `pacman` | the same app on every distro, always up to date |
+**If one install method fails, it tries the next one automatically:**
 
-Already have an app? It shows `✓ installed`, and pressing Enter **updates it** instead.
+| On | Tries, in order |
+|----|-----------------|
+| Windows | `winget` → `winget` after a source reset → Chocolatey (installed for you if missing) |
+| Linux | Flathub → your distro's package (`apt` / `dnf` / `pacman` / `zypper`) → AUR → AppImage |
+| Fedora Atomic / Bazzite | Flathub → AppImage → `rpm-ostree` layering (last, needs a reboot) |
+
+Each method is retried before it falls back (adjustable in Settings). Already installed? It shows `✓ installed`, and Enter **updates** it.
+A failed batch? Press `r` on the results screen to retry only the failed ones.
 
 ---
 
-## 🛠 Tweaks, presets & tools
+## 🛠 Tweaks, drivers, tools & experimental
 
-<img src="docs/tweaks.gif" alt="Tweaks with ON/OFF state, presets, tools, debug log and keybind help" width="800">
+<img src="docs/tweaks.gif" alt="Tweaks, presets, drivers, experimental, settings and debug tabs" width="800">
 
-- **Tweaks** — 40+ performance, privacy, comfort and system tweaks with live **ON / OFF**. Tick an ON tweak to **undo** it.
-  On Windows, a restore point is created before the first change.
-- **Presets** — 🎮 Gaming · 🧹 Clean install · 🔒 Max privacy · 🐢 Low-end PC · 🐧 Dual-boot friendly
-- **Tools** — update everything, clean caches, firmware updates, NVIDIA driver, media codecs, SFC / DISM repair, DNS flush, network reset
-- **Debug** — full system info plus a live log of every command and its output (also saved to a file)
+| Tab | What's inside |
+|-----|---------------|
+| **Tweaks** | 40 Windows + 21 Linux tweaks with live **ON / OFF**. Tick an ON tweak to **undo** it. `⟳` = needs a reboot. Windows makes a restore point first. |
+| **Presets** | 🎮 Gaming · 🧹 Clean install · 🔒 Max privacy · 🐢 Low-end PC · 🐧 Dual-boot friendly |
+| **Drivers** | Detects your GPU (NVIDIA / AMD / Intel) and shows only what fits: NVIDIA driver for your distro, Vulkan + 32-bit for Steam, CPU microcode, firmware, codecs, game runtimes (VC++ / DirectX / .NET), Wine |
+| **Tools** | Update everything, repair the package manager, repair winget, clean caches, SFC / DISM, DNS flush, WSL, system report, install `paru` |
+| **Experimental** | ⚠ Risky FPS tweaks (mitigations off, HVCI off, kernel args…), **remove AI & bloat** (Copilot, Recall, OneDrive, Xbox, Teams, Edge, snap), **beta & nightly apps**. Extra red warning before running. |
+| **Settings** | Prefer distro packages over Flatpak · Chocolatey fallback · retries · skip the boot animation |
+| **Debug** | Full system info and a live log of every command and its output (also saved to a file) |
 
-<details>
-<summary><b>Everything the tweaks change</b></summary>
+**Smart detection:** OS and version (Windows 10/11 build), distro family, desktop (GNOME / KDE / …), Wayland/X11, GPU and CPU vendor,
+laptop vs desktop vs VM, AUR helper, Chocolatey, free disk space. Tweaks and drivers that don't fit your PC are hidden.
 
-**Windows**: Ultimate Performance power plan · Game DVR off · mouse acceleration off · HW GPU scheduling ·
-no network throttling · background apps off · visual effects for performance · transparency off · hibernation off ·
-telemetry off · Copilot off · Recall off · Bing in Start off · ads & suggestions off · activity history off ·
-remove preinstalled junk · show file extensions · show hidden files · old right-click menu · dark mode ·
-no Sticky Keys popup · "End task" in taskbar · left taskbar · Explorer opens This PC · Fast Startup off ·
-UTC clock for dual-boot · long paths
+**Linux support:** Ubuntu, Pop!_OS, Mint, Debian · Fedora · Arch, CachyOS, EndeavourOS, Manjaro (+ AUR via paru/yay) ·
+openSUSE Tumbleweed / Leap · Bazzite, Silverblue and other Fedora Atomic systems.
 
-**Linux**: CPU performance mode · flat mouse acceleration (GNOME) · GameMode · swappiness 10 · vm.max_map_count ·
-weekly SSD TRIM · GNOME/KDE indexer off · Ubuntu crash reporter off · ufw firewall · dark mode · min/max buttons ·
-battery % · Flathub
-
-Every command is readable in [`catalog.go`](catalog.go).
-</details>
+Every command is readable in [`catalog.go`](catalog.go) and [`extras.go`](extras.go); apps are in [`apps.go`](apps.go).
 
 ---
 
@@ -88,11 +87,11 @@ Every command is readable in [`catalog.go`](catalog.go).
 | `Space` / click | tick (on a group header: the whole group) |
 | `Enter` / click ▶ | install · apply · run |
 | `←` `→` | fold / unfold a group |
-| `Tab` / `1`–`5` / click | switch tabs |
+| `Tab` / `1`–`8` / click | switch tabs |
 | `/` | search |
 | `a` / `n` | tick all / none |
 | `u` | update everything |
-| `r` | rescan installed apps |
+| `r` | rescan installed apps (on the results screen: retry failed) |
 | `?` | all keybinds |
 | `q` | quit |
 
@@ -106,7 +105,7 @@ go run . --dry-run
 go test ./...
 ```
 
-- **Add apps / tweaks / presets:** edit [`catalog.go`](catalog.go). That's the only file you touch.
+- **Add apps:** [`apps.go`](apps.go). **Tweaks / drivers / presets:** [`catalog.go`](catalog.go) and [`extras.go`](extras.go).
 - **Release:** `git tag v0.2.0 && git push --tags`. GitHub Actions builds Windows + Linux (x64 and ARM)
   and the one-line commands pick it up automatically.
 - **Regenerate the GIFs:** `JUMPSIPIDY_RECORD=frames go test -run TestRecord . && python3 tools/gif.py frames docs`

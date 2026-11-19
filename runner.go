@@ -23,9 +23,18 @@ const (
 	jobFailed
 )
 
+// Step is one way of doing a job; a job falls back to its next step when one fails.
+type Step struct {
+	Label, Script string
+	Root          bool
+}
+
 type Job struct {
 	Name, Script string
+	Steps        []Step // when set, tried in order instead of Script
 	Root         bool
+	Risky        bool   // from the Experimental tab
+	Via          string // step currently running
 	Kind, Key    string // kind: app | apply | revert | tool | prep
 	State        int
 	Pct          float64 // < 0 = unknown
@@ -44,6 +53,10 @@ type jobDoneMsg struct {
 }
 type allDoneMsg struct{}
 type jobStartMsg struct{ i int }
+type jobViaMsg struct {
+	i   int
+	via string
+}
 
 // appCtx is cancelled on quit so running installers are killed with the UI.
 var appCtx, cancelApp = context.WithCancel(context.Background())
@@ -55,65 +68,86 @@ var dryRun bool
 const flathubURL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 
 var pmEnv = map[string][]string{
-	"apt": {"PMI=env DEBIAN_FRONTEND=noninteractive apt-get install -y", "PMR=apt-get remove -y",
+	"apt": {"PMI=env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y", "PMR=apt-get remove -y",
 		"PMUP=env DEBIAN_FRONTEND=noninteractive apt-get install -y",
 		"PMU=apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y full-upgrade", "PMCLEAN=apt-get -y autoremove && apt-get clean"},
 	"dnf": {"PMI=dnf install -y", "PMR=dnf remove -y", "PMUP=dnf upgrade -y",
 		"PMU=dnf upgrade -y --refresh", "PMCLEAN=dnf -y autoremove && dnf clean all"},
 	"pacman": {"PMI=pacman -S --needed --noconfirm", "PMR=pacman -Rns --noconfirm", "PMUP=pacman -S --needed --noconfirm",
 		"PMU=pacman -Syu --noconfirm", "PMCLEAN=pacman -Sc --noconfirm"},
+	// shortcut: Tumbleweed prefers "zypper dup" for full upgrades; "update" is safe on both TW and Leap.
+	"zypper": {"PMI=zypper --non-interactive install --auto-agree-with-licenses", "PMR=zypper --non-interactive remove",
+		"PMUP=zypper --non-interactive update", "PMU=zypper --non-interactive refresh && zypper --non-interactive update", "PMCLEAN=zypper clean --all"},
+	"rpm-ostree": {"PMI=rpm-ostree install --idempotent --allow-inactive", "PMR=rpm-ostree uninstall",
+		"PMUP=rpm-ostree install --idempotent --allow-inactive", "PMU=rpm-ostree upgrade", "PMCLEAN=rpm-ostree cleanup -bm"},
 }
 
-// appJob returns how to install (or update, when already installed) an app on this OS.
+// appJob builds every way to install (or update, when installed) an app, best first.
 func appJob(a App, s SysInfo, installed bool) (Job, bool) {
-	j := Job{Name: a.Name, Kind: "app", Key: a.Name, Pct: -1}
-	verb := "Installing "
+	j := Job{Name: "Installing " + a.Name, Kind: "app", Key: a.Name, Pct: -1, Risky: a.Beta}
 	if installed {
-		verb = "Updating "
+		j.Name = "Updating " + a.Name
 	}
-	j.Name = verb + a.Name
+	add := func(label, script string, root bool) {
+		j.Steps = append(j.Steps, Step{label, script, root})
+		j.Root = j.Root || root
+	}
 	if runtime.GOOS == "windows" {
-		switch {
-		case a.WinCmd != "":
-			j.Script = a.WinCmd
-		case a.Win != "":
-			cmd := "install"
-			if installed {
-				cmd = "upgrade"
-			}
-			// -1978335189 = already up to date, -1978334879 = already installed
-			j.Script = fmt.Sprintf(`winget %s --id %s -e --silent --disable-interactivity --accept-source-agreements --accept-package-agreements; $c=$LASTEXITCODE; if($c -eq -1978335189 -or $c -eq -1978334879){ 'already up to date'; exit 0 }; exit $c`, cmd, a.Win)
-		default:
-			return j, false
+		if a.WinCmd != "" {
+			add("built-in", a.WinCmd, false)
 		}
-		return j, true
+		if a.Win != "" {
+			add("winget", wingetCmd(a.Win, installed), false)
+			add("winget after source reset", "winget source reset --force | Out-Null; winget source update | Out-Null; "+wingetCmd(a.Win, installed), false)
+		}
+		if a.Choco != "" && !cfg.NoChoco {
+			add("chocolatey", `if(!(Get-Command choco -ErrorAction SilentlyContinue)){ Set-ExecutionPolicy Bypass -Scope Process -Force; iex ((New-Object Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1')); $env:Path += ";$env:ProgramData\chocolatey\bin" }; choco upgrade `+a.Choco+` -y --no-progress; exit $LASTEXITCODE`, false)
+		}
+		return j, len(j.Steps) > 0
 	}
 	native := a.Native
 	if v, ok := a.NativeBy[s.PM]; ok {
 		native = v
 	}
-	switch {
-	case a.Flatpak != "":
-		if installed {
-			j.Script = "flatpak update -y --noninteractive " + a.Flatpak
-		} else {
-			j.Script = fmt.Sprintf(`command -v flatpak >/dev/null || $SUDO $PMI flatpak
+	var fp, nat, rest []Step
+	if a.Flatpak != "" {
+		script := fmt.Sprintf(`command -v flatpak >/dev/null || $SUDO $PMI flatpak
 flatpak remote-add --user --if-not-exists flathub %s && flatpak install --user -y --noninteractive flathub %s`, flathubURL, a.Flatpak)
-			j.Root = !s.HasFlatpak
-		}
-	case a.AppImage != "":
-		j.Script = appImageScript(a)
-	case native != "" && s.PM != "":
 		if installed {
-			j.Script = "$SUDO $PMUP " + native
-		} else {
-			j.Script = "$SUDO $PMI " + native
+			script = "flatpak update -y --noninteractive " + a.Flatpak + " || " + script
 		}
-		j.Root = true
-	default:
-		return j, false
+		fp = append(fp, Step{"flatpak", script, !s.HasFlatpak})
 	}
-	return j, true
+	if native != "" && s.PM != "" {
+		verb := "$PMI"
+		if installed {
+			verb = "$PMUP"
+		}
+		label := s.PM
+		if s.PM == "rpm-ostree" {
+			label = "rpm-ostree (active after reboot)"
+		}
+		nat = append(nat, Step{label, "$SUDO " + verb + " " + native, true})
+	}
+	if a.AUR != "" && s.AUR != "" {
+		rest = append(rest, Step{"AUR (" + s.AUR + ")", "$AURH -S --needed --noconfirm " + a.AUR, true})
+	}
+	if a.AppImage != "" {
+		rest = append(rest, Step{"AppImage", appImageScript(a), false})
+	}
+	order := [][]Step{fp, nat, rest}
+	switch {
+	case s.PM == "rpm-ostree": // immutable: layering packages is the last resort
+		order = [][]Step{fp, rest, nat}
+	case cfg.PreferNative:
+		order = [][]Step{nat, fp, rest}
+	}
+	for _, group := range order {
+		for _, st := range group {
+			add(st.Label, st.Script, st.Root)
+		}
+	}
+	return j, len(j.Steps) > 0
 }
 
 func slug(name string) string {
@@ -140,7 +174,7 @@ echo "installed to $d"`, a.AppImage, s, a.Name)
 }
 
 func tweakJob(t Tweak, revert bool) Job {
-	j := Job{Kind: "apply", Key: t.ID, Script: t.Apply, Root: t.Root, Pct: -1, Name: t.Name}
+	j := Job{Kind: "apply", Key: t.ID, Script: t.Apply, Root: t.Root, Pct: -1, Name: t.Name, Risky: t.Cat == "Experimental"}
 	if !t.Toggle() {
 		j.Kind = "tool"
 	} else if revert {
@@ -170,8 +204,14 @@ func scanInstalled(s SysInfo) map[string]bool {
 				ids[strings.ToLower(p.PackageIdentifier)] = true
 			}
 		}
+		if out, err := exec.Command("choco", "list", "-r").Output(); err == nil {
+			for _, l := range strings.Fields(string(out)) {
+				id, _, _ := strings.Cut(l, "|")
+				ids["choco:"+strings.ToLower(id)] = true
+			}
+		}
 		for _, a := range apps {
-			if a.Win != "" && ids[strings.ToLower(a.Win)] {
+			if (a.Win != "" && ids[strings.ToLower(a.Win)]) || (a.Choco != "" && ids["choco:"+strings.ToLower(a.Choco)]) {
 				have[a.Name] = true
 			}
 		}
@@ -187,7 +227,7 @@ func scanInstalled(s SysInfo) map[string]bool {
 	switch s.PM {
 	case "apt":
 		listCmd = []string{"dpkg-query", "-W", "-f=${Package}\n"}
-	case "dnf":
+	case "dnf", "zypper", "rpm-ostree":
 		listCmd = []string{"rpm", "-qa", "--qf", "%{NAME}\n"}
 	case "pacman":
 		listCmd = []string{"pacman", "-Qq"}
@@ -206,15 +246,9 @@ func scanInstalled(s SysInfo) map[string]bool {
 		if v, ok := a.NativeBy[s.PM]; ok {
 			native = v
 		}
-		switch {
-		case a.Flatpak != "":
-			have[a.Name] = fp[a.Flatpak]
-		case a.AppImage != "":
-			_, err := os.Stat(filepath.Join(home, ".local/opt", slug(a.Name), "AppRun"))
-			have[a.Name] = err == nil
-		case native != "":
-			have[a.Name] = pkgs[strings.Fields(native)[0]]
-		}
+		_, err := os.Stat(filepath.Join(home, ".local/opt", slug(a.Name), "AppRun"))
+		aur := a.AUR != "" && pkgs[a.AUR]
+		have[a.Name] = (a.Flatpak != "" && fp[a.Flatpak]) || (native != "" && pkgs[strings.Fields(native)[0]]) || aur || (a.AppImage != "" && err == nil)
 	}
 	return have
 }
@@ -271,59 +305,87 @@ func splitCRLF(data []byte, atEOF bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 
-func command(j Job, s SysInfo) *exec.Cmd {
+func command(script string, s SysInfo) *exec.Cmd {
 	if runtime.GOOS == "windows" {
-		return exec.CommandContext(appCtx, "powershell", psArgs("[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"+winPrelude+j.Script)...)
+		return exec.CommandContext(appCtx, "powershell", psArgs("[Console]::OutputEncoding=[Text.Encoding]::UTF8\n"+winPrelude+script)...)
 	}
-	c := exec.CommandContext(appCtx, "bash", "-c", j.Script)
+	c := exec.CommandContext(appCtx, "bash", "-c", linuxPrelude+script)
 	sudo := "sudo -n"
 	if s.Admin {
 		sudo = ""
 	}
-	c.Env = append(os.Environ(), "SUDO="+sudo, "PM="+s.PM)
+	c.Env = append(os.Environ(), "SUDO="+sudo, "PM="+s.PM, "AURH="+s.AUR)
 	c.Env = append(c.Env, pmEnv[s.PM]...)
 	return c
 }
 
-// runJobs runs jobs one by one (package managers hold locks anyway) and streams progress to ch.
+// runJobs runs jobs one by one (package managers hold locks anyway). Each job tries its
+// steps in order, retrying each cfg.Retries times, and streams progress to ch.
 func runJobs(jobs []Job, s SysInfo, ch chan<- any) {
 	for i, j := range jobs {
 		ch <- jobStartMsg{i}
-		if dryRun {
-			ch <- jobLineMsg{i, "dry run: " + firstLine(j.Script)}
-			for p := 0; p <= 100; p += 4 + i%5 {
-				ch <- jobLineMsg{i, fmt.Sprintf("working... %d%%", p)}
-				time.Sleep(60 * time.Millisecond)
+		steps := j.Steps
+		if len(steps) == 0 {
+			steps = []Step{{"", j.Script, j.Root}}
+		}
+		var err error
+		for k, st := range steps {
+			if k > 0 {
+				ch <- jobLineMsg{i, fmt.Sprintf("↪ %s failed, trying %s", steps[k-1].Label, st.Label)}
 			}
-			ch <- jobDoneMsg{i, nil}
-			continue
-		}
-		c := command(j, s)
-		r, w, err := os.Pipe()
-		if err != nil {
-			ch <- jobDoneMsg{i, err}
-			continue
-		}
-		c.Stdout, c.Stderr, c.Stdin = w, w, nil
-		err = c.Start()
-		w.Close()
-		if err != nil {
-			r.Close()
-			ch <- jobDoneMsg{i, err}
-			continue
-		}
-		sc := bufio.NewScanner(r)
-		sc.Buffer(make([]byte, 64*1024), 1024*1024)
-		sc.Split(splitCRLF)
-		for sc.Scan() {
-			if l := cleanLine(sc.Text()); len(l) > 1 {
-				ch <- jobLineMsg{i, l}
+			ch <- jobViaMsg{i, st.Label}
+			for try := 0; try <= cfg.Retries; try++ {
+				if try > 0 {
+					ch <- jobLineMsg{i, fmt.Sprintf("↻ retry %d/%d", try, cfg.Retries)}
+					time.Sleep(3 * time.Second)
+				}
+				if err = runStep(i, k == 0 && len(steps) > 1, st.Script, s, ch); err == nil || appCtx.Err() != nil {
+					break
+				}
+			}
+			if err == nil || appCtx.Err() != nil {
+				break
 			}
 		}
-		r.Close()
-		ch <- jobDoneMsg{i, c.Wait()}
+		ch <- jobDoneMsg{i, err}
 	}
 	ch <- allDoneMsg{}
+}
+
+func runStep(i int, hasFallback bool, script string, s SysInfo, ch chan<- any) error {
+	if dryRun {
+		ch <- jobLineMsg{i, "dry run: " + firstLine(script)}
+		for p := 0; p <= 100; p += 4 + i%5 {
+			ch <- jobLineMsg{i, fmt.Sprintf("working... %d%%", p)}
+			time.Sleep(60 * time.Millisecond)
+			if p > 40 && hasFallback && i%3 == 1 {
+				return fmt.Errorf("dry run: pretend this method failed") // shows the fallback in demos
+			}
+		}
+		return nil
+	}
+	c := command(script, s)
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	c.Stdout, c.Stderr, c.Stdin = w, w, nil
+	err = c.Start()
+	w.Close()
+	if err != nil {
+		r.Close()
+		return err
+	}
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	sc.Split(splitCRLF)
+	for sc.Scan() {
+		if l := cleanLine(sc.Text()); len(l) > 1 {
+			ch <- jobLineMsg{i, l}
+		}
+	}
+	r.Close()
+	return c.Wait()
 }
 
 func firstLine(s string) string {
