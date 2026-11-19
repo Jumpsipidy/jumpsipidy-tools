@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -22,6 +23,7 @@ type SysInfo struct {
 	Tags                                                 map[string]bool // see needOK
 	Type                                                 string          // Desktop | Laptop | Virtual machine
 	FreeGB                                               float64         // free space on the system disk, 0 = unknown
+	Driver                                               string          // GPU driver in use, with a warning when it looks old
 }
 
 func detect() SysInfo {
@@ -92,13 +94,14 @@ func detectWindows(s *SysInfo) {
 $g=(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join ', '
 $d=Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'"
 $ven=(Get-CimInstance Win32_VideoController | ForEach-Object { $_.PNPDeviceID }) -join ','
+$drv=(Get-CimInstance Win32_VideoController | Where-Object { $_.PNPDeviceID -like 'PCI*' } | ForEach-Object { "{0} ({1:yyyy-MM-dd}){2}" -f $_.DriverVersion,$_.DriverDate,$(if(((Get-Date)-$_.DriverDate).Days -gt 365){' - over a year old, check Drivers tab'}else{''}) }) -join ', '
 $cs=Get-CimInstance Win32_ComputerSystem; $bat=[bool](Get-CimInstance Win32_Battery)
-[pscustomobject]@{os="$($o.Caption) ($($o.Version))"; build=[int]$o.BuildNumber; ven=$ven; model="$($cs.Manufacturer) $($cs.Model)"; bat=$bat; cpu=$c.Name.Trim(); gpu=$g; ram=[math]::Round($o.TotalVisibleMemorySize/1MB,1); free=[math]::Round($d.FreeSpace/1GB,1); size=[math]::Round($d.Size/1GB)} | ConvertTo-Json -Compress`)...).Output()
+[pscustomobject]@{os="$($o.Caption) ($($o.Version))"; build=[int]$o.BuildNumber; drv=$drv; ven=$ven; model="$($cs.Manufacturer) $($cs.Model)"; bat=$bat; cpu=$c.Name.Trim(); gpu=$g; ram=[math]::Round($o.TotalVisibleMemorySize/1MB,1); free=[math]::Round($d.FreeSpace/1GB,1); size=[math]::Round($d.Size/1GB)} | ConvertTo-Json -Compress`)...).Output()
 	var j struct {
-		OS, CPU, GPU, Ven, Model string
-		RAM, Free, Size          float64
-		Build                    int
-		Bat                      bool
+		OS, CPU, GPU, Ven, Model, Drv string
+		RAM, Free, Size               float64
+		Build                         int
+		Bat                           bool
 	}
 	if json.Unmarshal(out, &j) == nil {
 		s.OS, s.CPU, s.GPU = j.OS, j.CPU, j.GPU
@@ -107,7 +110,7 @@ $cs=Get-CimInstance Win32_ComputerSystem; $bat=[bool](Get-CimInstance Win32_Batt
 		ven := strings.ToUpper(j.Ven)
 		s.Tags["nvidia"], s.Tags["amd"], s.Tags["intel"] = strings.Contains(ven, "VEN_10DE"), strings.Contains(ven, "VEN_1002"), strings.Contains(ven, "VEN_8086")
 		s.Tags["win11"], s.Tags["win10"] = j.Build >= 22000, j.Build > 0 && j.Build < 22000
-		s.Tags["laptop"] = j.Bat
+		s.Tags["laptop"], s.Driver = j.Bat, j.Drv
 		s.Tags["vm"] = containsAny(strings.ToLower(j.Model), "virtual", "vmware", "kvm", "qemu", "hyper-v")
 		s.Tags["cpu-intel"], s.Tags["cpu-amd"] = strings.Contains(j.CPU, "Intel"), strings.Contains(j.CPU, "AMD")
 	}
@@ -138,10 +141,24 @@ func detectLinux(s *SysInfo) {
 	}
 	vendors := map[string]string{"0x10de": "nvidia", "0x1002": "amd", "0x8086": "intel"}
 	cards, _ := filepath.Glob("/sys/class/drm/card*/device/vendor")
+	var drivers []string
 	for _, c := range cards {
 		if b, err := os.ReadFile(c); err == nil {
 			s.Tags[vendors[strings.TrimSpace(string(b))]] = true
 		}
+		if d, err := os.Readlink(filepath.Join(filepath.Dir(c), "driver")); err == nil && !slices.Contains(drivers, filepath.Base(d)) {
+			drivers = append(drivers, filepath.Base(d))
+			s.Tags[filepath.Base(d)] = true // nvidia, nouveau, amdgpu, i915, xe...
+		}
+	}
+	if b, err := os.ReadFile("/proc/driver/nvidia/version"); err == nil {
+		if f := strings.Fields(string(b)); len(f) > 7 {
+			drivers = append(drivers, "NVIDIA "+f[7])
+		}
+	}
+	s.Driver = strings.Join(drivers, ", ")
+	if s.Tags["nouveau"] {
+		s.Driver += " - open nouveau driver, install NVIDIA's in the Drivers tab for gaming"
 	}
 	if bats, _ := filepath.Glob("/sys/class/power_supply/BAT*"); len(bats) > 0 {
 		s.Tags["laptop"] = true
@@ -188,9 +205,9 @@ func detectLinux(s *SysInfo) {
 		}
 	}
 	s.Desktop = strings.TrimSpace(os.Getenv("XDG_CURRENT_DESKTOP") + " " + os.Getenv("XDG_SESSION_TYPE"))
-	for _, pm := range []string{"apt-get", "dnf", "pacman", "zypper"} {
+	for _, pm := range []string{"apt-get", "dnf", "pacman", "zypper", "xbps-install", "apk", "eopkg"} {
 		if _, err := exec.LookPath(pm); err == nil {
-			s.PM = strings.TrimSuffix(pm, "-get")
+			s.PM = strings.TrimSuffix(strings.TrimSuffix(pm, "-get"), "-install")
 			break
 		}
 	}

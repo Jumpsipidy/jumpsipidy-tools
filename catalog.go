@@ -10,6 +10,7 @@ type Tweak struct {
 	ID, Name, Desc, Cat, OS string
 	Sub, Need               string // Need: tags this PC must have, see needOK
 	Reboot                  bool
+	Risk                    bool // warn like Experimental (used by aggressive cleanup tools)
 	Apply, Revert           string
 	Root                    bool // Linux: needs sudo
 }
@@ -27,7 +28,7 @@ $cdm='HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
 
 var tweakCats = []string{"Performance", "Privacy", "Comfort", "System", "Tools"}
 
-var tweaks = append(baseTweaks, moreTweaks...)
+var tweaks = append(append(baseTweaks, moreTweaks...), v101Tweaks...)
 
 var baseTweaks = []Tweak{
 	// ---------------- Windows: Performance
@@ -110,18 +111,18 @@ var baseTweaks = []Tweak{
 		Revert: `S 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' LongPathsEnabled 0`},
 
 	// ---------------- Windows: Tools (one-shot)
-	{ID: "w-restore", OS: "windows", Cat: "Tools", Name: "Create a restore point", Desc: "Snapshot to roll back to",
+	{ID: "w-restore", Sub: "Maintenance", OS: "windows", Cat: "Tools", Name: "Create a restore point", Desc: "Snapshot to roll back to",
 		Apply: `Enable-ComputerRestore -Drive "$env:SystemDrive\"; Checkpoint-Computer -Description 'jumpsipidy tools' -RestorePointType MODIFY_SETTINGS; Write-Output 'restore point created'`},
-	{ID: "w-updateall", OS: "windows", Cat: "Tools", Name: "Update every app", Desc: "winget upgrade --all",
+	{ID: "w-updateall", Sub: "Maintenance", OS: "windows", Cat: "Tools", Name: "Update every app", Desc: "winget upgrade --all",
 		Apply: `winget upgrade --all --include-unknown --silent --accept-source-agreements --accept-package-agreements`},
-	{ID: "w-temp", OS: "windows", Cat: "Tools", Name: "Clean temp files", Desc: "Empties user and Windows temp folders",
+	{ID: "w-temp", Sub: "Disk cleanup", OS: "windows", Cat: "Tools", Name: "Clean temp files", Desc: "Empties user and Windows temp folders",
 		Apply: `Remove-Item "$env:TEMP\*" -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item "$env:SystemRoot\Temp\*" -Recurse -Force -ErrorAction SilentlyContinue; Write-Output 'temp cleaned'`},
-	{ID: "w-dns", OS: "windows", Cat: "Tools", Name: "Flush DNS", Desc: "Fixes some \"site won't load\" problems", Apply: `ipconfig /flushdns`},
-	{ID: "w-netreset", OS: "windows", Cat: "Tools", Name: "Reset network stack", Desc: "Winsock + TCP/IP reset, reboot after", Apply: `netsh winsock reset; netsh int ip reset`},
-	{ID: "w-sfc", OS: "windows", Cat: "Tools", Name: "Repair system files (SFC)", Desc: "sfc /scannow, takes a while", Apply: `sfc /scannow`},
-	{ID: "w-dism", OS: "windows", Cat: "Tools", Name: "Repair Windows image (DISM)", Desc: "Fixes what SFC can't", Apply: `DISM /Online /Cleanup-Image /RestoreHealth`},
-	{ID: "w-osk", OS: "windows", Cat: "Tools", Name: "Open on-screen keyboard", Desc: "Click keys with the mouse", Apply: `Start-Process osk`},
-	{ID: "w-wu", OS: "windows", Cat: "Tools", Name: "Open Windows Update", Desc: "Drivers and security updates", Apply: `Start-Process ms-settings:windowsupdate`},
+	{ID: "w-dns", Sub: "Network", OS: "windows", Cat: "Tools", Name: "Flush DNS", Desc: "Fixes some \"site won't load\" problems", Apply: `ipconfig /flushdns`},
+	{ID: "w-netreset", Sub: "Network", OS: "windows", Cat: "Tools", Name: "Reset network stack", Desc: "Winsock + TCP/IP reset, reboot after", Apply: `netsh winsock reset; netsh int ip reset`},
+	{ID: "w-sfc", Sub: "Repair", OS: "windows", Cat: "Tools", Name: "Repair system files (SFC)", Desc: "sfc /scannow, takes a while", Apply: `sfc /scannow`},
+	{ID: "w-dism", Sub: "Repair", OS: "windows", Cat: "Tools", Name: "Repair Windows image (DISM)", Desc: "Fixes what SFC can't", Apply: `DISM /Online /Cleanup-Image /RestoreHealth`},
+	{ID: "w-osk", Sub: "Other", OS: "windows", Cat: "Tools", Name: "Open on-screen keyboard", Desc: "Click keys with the mouse", Apply: `Start-Process osk`},
+	{ID: "w-wu", Sub: "Maintenance", OS: "windows", Cat: "Tools", Name: "Open Windows Update", Desc: "Drivers and security updates", Apply: `Start-Process ms-settings:windowsupdate`},
 
 	// ---------------- Linux: Performance
 	{ID: "l-cpuperf", OS: "linux", Cat: "Performance", Root: true, Name: "CPU performance mode", Desc: "power-profiles / system76-power / tuned / governor",
@@ -177,11 +178,11 @@ for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo $g | $SU
 		Revert: `flatpak remote-delete --user flathub`},
 
 	// ---------------- Linux: Tools (one-shot)
-	{ID: "l-update", OS: "linux", Cat: "Tools", Root: true, Name: "Update everything", Desc: "System packages + Flatpaks",
+	{ID: "l-update", Sub: "Maintenance", OS: "linux", Cat: "Tools", Root: true, Name: "Update everything", Desc: "System packages + Flatpaks",
 		Apply: `$SUDO sh -c "$PMU" && if command -v flatpak >/dev/null; then flatpak update -y --noninteractive; fi`},
-	{ID: "l-clean", OS: "linux", Cat: "Tools", Root: true, Name: "Clean package caches", Desc: "Remove unused packages and caches",
+	{ID: "l-clean", Sub: "Disk cleanup", OS: "linux", Cat: "Tools", Root: true, Name: "Clean package caches", Desc: "Remove unused packages and caches",
 		Apply: `$SUDO sh -c "$PMCLEAN" && if command -v flatpak >/dev/null; then flatpak uninstall --unused -y --noninteractive; fi`},
-	{ID: "l-onboard", OS: "linux", Cat: "Tools", Name: "Open on-screen keyboard", Desc: "Onboard (install it from Apps first)", Apply: `setsid onboard >/dev/null 2>&1 &`},
+	{ID: "l-onboard", Sub: "Other", OS: "linux", Cat: "Tools", Name: "Open on-screen keyboard", Desc: "Onboard (install it from Apps first)", Apply: `setsid onboard >/dev/null 2>&1 &`},
 }
 
 type Preset struct {

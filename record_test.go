@@ -50,6 +50,7 @@ func TestRecord(t *testing.T) {
 		ticks(scene, hold, 2)
 	}
 	down := tea.KeyMsg{Type: tea.KeyDown}
+	right := tea.KeyMsg{Type: tea.KeyRight}
 	space := tea.KeyMsg{Type: tea.KeySpace}
 	enter := tea.KeyMsg{Type: tea.KeyEnter}
 	runes := func(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
@@ -60,7 +61,7 @@ func TestRecord(t *testing.T) {
 	// 2. apps: move, tick, search, install with live progress
 	n = 0
 	ticks("apps", 10, 2)
-	for _, k := range []tea.KeyMsg{down, down, space, space} {
+	for _, k := range []tea.KeyMsg{right, down, space, space} {
 		key("apps", k, 6)
 	}
 	key("apps", runes("/"), 4)
@@ -96,15 +97,21 @@ func TestRecord(t *testing.T) {
 	// 3. tweaks + presets
 	n = 0
 	key("tweaks", runes("2"), 10)
-	for _, k := range []tea.KeyMsg{down, space, space, space, down, down, down, space} {
+	for _, k := range []tea.KeyMsg{right, down, space, space, space, down, down, down, space} {
 		key("tweaks", k, 5)
 	}
 	key("tweaks", runes("3"), 12)
 	key("tweaks", space, 10)
-	key("tweaks", runes("4"), 14)
+	key("tweaks", runes("4"), 10)
+	key("tweaks", right, 6)
 	key("tweaks", down, 4)
 	key("tweaks", space, 8)
-	key("tweaks", runes("6"), 16)
+	key("tweaks", runes("5"), 8)
+	for _, k := range []tea.KeyMsg{down, right, down, space, space, space} {
+		key("tweaks", k, 4)
+	}
+	key("tweaks", runes("6"), 8)
+	key("tweaks", right, 14)
 	key("tweaks", runes("7"), 12)
 	key("tweaks", runes("8"), 14)
 	key("tweaks", runes("?"), 30)

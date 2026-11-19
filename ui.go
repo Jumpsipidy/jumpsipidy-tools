@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,7 +66,8 @@ type model struct {
 
 	tab            int
 	cursor, offset [nTabs]int
-	collapsed      map[string]bool
+	open           map[string]bool // groups start closed
+	expandAll      bool            // rows() ignores closed groups (for ticks inside closed groups)
 	selApps        map[string]bool
 	selTweaks      map[string]bool
 	selPresets     map[int]bool
@@ -119,7 +121,7 @@ const (
 
 func newModel() *model {
 	return &model{
-		installed: map[string]bool{}, state: loadState(), collapsed: map[string]bool{},
+		installed: map[string]bool{}, state: loadState(), open: map[string]bool{},
 		selApps: map[string]bool{}, selTweaks: map[string]bool{}, selPresets: map[int]bool{},
 		bootEnd: bootEndFrame(),
 	}
@@ -313,13 +315,25 @@ func (m *model) rows() []row {
 				items[t.Sub] = append(items[t.Sub], row{cat: t.Sub, tw: t, preset: -1})
 			}
 		}
+		slices.SortStableFunc(subs, func(a, b string) int { return subRank(a) - subRank(b) })
 		for _, sub := range subs {
 			rs = m.group(rs, sub, items[sub])
 		}
 	}
 	switch m.tab {
 	case tabApps:
-		for _, cat := range appCats[:len(appCats)-1] {
+		var ess []row
+		for _, name := range essentials {
+			for i := range apps {
+				if a := &apps[i]; a.Name == name && needOK(a.Need, m.sys.Tags) && m.match(a.Name, a.Desc) {
+					if _, ok := appJob(*a, m.sys, false); ok {
+						ess = append(ess, row{cat: appCats[0], app: a, preset: -1})
+					}
+				}
+			}
+		}
+		rs = m.group(rs, appCats[0], ess)
+		for _, cat := range appCats[1 : len(appCats)-1] {
 			rs = m.group(rs, cat, appRows(cat))
 		}
 	case tabTweaks:
@@ -335,11 +349,7 @@ func (m *model) rows() []row {
 	case tabDrivers:
 		bySub("Drivers")
 	case tabTools:
-		for _, t := range m.osTweaks() {
-			if t.Cat == "Tools" && m.match(t.Name, t.Desc) {
-				rs = append(rs, row{cat: "Tools", tw: t, preset: -1})
-			}
-		}
+		bySub("Tools")
 	case tabExp:
 		bySub("Experimental")
 		items := appRows("Beta & nightly")
@@ -369,7 +379,7 @@ func (m *model) group(rs []row, cat string, items []row) []row {
 		return rs
 	}
 	rs = append(rs, row{header: true, cat: cat, preset: -1})
-	if m.collapsed[cat] && m.search == "" {
+	if !m.open[cat] && m.search == "" && !m.expandAll {
 		return rs
 	}
 	last := ""
@@ -381,6 +391,16 @@ func (m *model) group(rs []row, cat string, items []row) []row {
 		rs = append(rs, it)
 	}
 	return rs
+}
+
+var subOrder = []string{"Check", "Graphics", "CPU & firmware", "Runtimes & codecs", "Maintenance", "Disk cleanup", "Repair", "Network", "Risky FPS tweaks", "Updates", "Remove AI & bloat"}
+
+// subRank orders subgroups; unknown ones (like "Other") go last.
+func subRank(s string) int {
+	if i := slices.Index(subOrder, s); i >= 0 {
+		return i
+	}
+	return len(subOrder)
 }
 
 func (m *model) presetTweaks(i int) []*Tweak {
@@ -398,9 +418,9 @@ func (m *model) presetTweaks(i int) []*Tweak {
 }
 
 func (m *model) catItems(cat, sub string) []row {
-	saved := m.collapsed[cat]
-	m.collapsed[cat] = false
-	defer func() { m.collapsed[cat] = saved }()
+	saved := m.open[cat]
+	m.open[cat] = true
+	defer func() { m.open[cat] = saved }()
 	var out []row
 	for _, r := range m.rows() {
 		if !r.header && r.cat == cat && (sub == "" || r.sub == sub) {
@@ -459,26 +479,41 @@ func (m *model) toggle(r row) {
 	}
 }
 
+// allRows is rows() with every group open, so ticks inside closed groups still count.
+func (m *model) allRows() []row {
+	m.expandAll = true
+	defer func() { m.expandAll = false }()
+	return m.rows()
+}
+
 func (m *model) selCount() int {
-	n := 0
-	for _, r := range m.rows() {
-		if !r.header && m.isSel(r) {
-			n++
+	return len(m.picked())
+}
+
+// picked returns the ticked rows of this tab, each app/tweak once (Essentials repeats apps).
+func (m *model) picked() []row {
+	var out []row
+	seen := map[any]bool{}
+	for _, r := range m.allRows() {
+		var k any = r.preset
+		if r.app != nil {
+			k = r.app
+		} else if r.tw != nil {
+			k = r.tw
+		}
+		if !r.header && m.isSel(r) && !seen[k] {
+			seen[k] = true
+			out = append(out, r)
 		}
 	}
-	return n
+	return out
 }
 
 // ---------- jobs from selection
 
 func (m *model) buildJobs() []Job {
 	rs := m.rows()
-	var picked []row
-	for _, r := range rs {
-		if !r.header && m.isSel(r) {
-			picked = append(picked, r)
-		}
-	}
+	picked := m.picked()
 	if len(picked) == 0 && m.cursor[m.tab] < len(rs) && !rs[m.cursor[m.tab]].header {
 		picked = []row{rs[m.cursor[m.tab]]}
 	}
@@ -648,8 +683,8 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "end", "G":
 		*cur, m.logOff = max(0, len(rs)-1), 0
 	case "left", "h":
-		if *cur < len(rs) && rs[*cur].cat != "" && m.tab != tabTools {
-			m.collapsed[rs[*cur].cat] = true
+		if *cur < len(rs) && rs[*cur].cat != "" {
+			m.open[rs[*cur].cat] = false
 			for i, r := range m.rows() {
 				if r.header && r.cat == rs[*cur].cat {
 					*cur = i
@@ -658,7 +693,7 @@ func (m *model) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "right", "l":
 		if *cur < len(rs) && rs[*cur].header {
-			m.collapsed[rs[*cur].cat] = false
+			m.open[rs[*cur].cat] = true
 		}
 	case " ", "x":
 		if *cur < len(rs) && rs[*cur].set != nil {
@@ -787,7 +822,7 @@ func (m *model) mouse(e tea.MouseMsg) (tea.Model, tea.Cmd) {
 			if rs[i].set != nil {
 				m.cycle(rs[i].set)
 			} else if rs[i].header && rs[i].sub == "" {
-				m.collapsed[rs[i].cat] = !m.collapsed[rs[i].cat]
+				m.open[rs[i].cat] = !m.open[rs[i].cat]
 			} else {
 				m.toggle(rs[i])
 			}
@@ -832,7 +867,7 @@ func (m *model) overlay(box string) string {
 
 const bootInfoStart = 48
 
-var infoLabels = []string{"OS", "Kernel", "CPU", "GPU", "Type", "RAM", "Disk", "Packages", "Access"}
+var infoLabels = []string{"OS", "Kernel", "CPU", "GPU", "Driver", "Type", "RAM", "Disk", "Packages", "Access"}
 
 func (m *model) infoValues() []string {
 	s := m.sys
@@ -863,7 +898,7 @@ func (m *model) infoValues() []string {
 		access = sGreen.Render("administrator")
 	}
 	return []string{orUnknown(s.OS), orUnknown(s.Kernel), fmt.Sprintf("%s (%d threads)", orUnknown(s.CPU), s.Cores),
-		orUnknown(s.GPU), s.Type, orUnknown(s.RAM), orUnknown(s.Disk), pm, access}
+		orUnknown(s.GPU), orUnknown(s.Driver), s.Type, orUnknown(s.RAM), orUnknown(s.Disk), pm, access}
 }
 
 func (m *model) viewBoot() string {
@@ -1109,7 +1144,7 @@ func (m *model) viewRow(r row, active bool) string {
 	}
 	if r.header {
 		arrow := "▾"
-		if m.collapsed[r.cat] && m.search == "" {
+		if !m.open[r.cat] && m.search == "" {
 			arrow = "▸"
 		}
 		items := m.catItems(r.cat, "")
@@ -1215,7 +1250,7 @@ func (m *model) detail(r row) string {
 		if r.sub != "" {
 			return "Space ticks everything in " + r.sub
 		}
-		return "Space ticks the whole group · ←/→ or click folds it"
+		return "→ / click opens the group · ← closes it · Space ticks everything in it"
 	case r.set != nil:
 		return r.set.Desc + " · Space / Enter / click changes it"
 	case r.app != nil:

@@ -17,7 +17,7 @@ type App struct {
 	Beta                 bool              // lives in the Experimental tab
 }
 
-var appCats = []string{"Browsers", "Media", "Communication", "Gaming", "Dev tools", "Utilities", "Office", "Accessibility", "Beta & nightly"}
+var appCats = []string{"★ Essentials", "Browsers", "Media", "Creative", "Communication", "Gaming", "Dev tools", "Utilities", "Office", "Accessibility", "Beta & nightly"}
 
 var apps = []App{
 	// ───── Browsers
@@ -215,6 +215,73 @@ var apps = []App{
 	{Name: "NVDA", Desc: "Screen reader", Cat: "Accessibility", Win: "NVAccess.NVDA", Choco: "nvda"},
 	{Name: "Orca", Desc: "Screen reader", Cat: "Accessibility", Native: "orca"},
 
+	// ───── Creative (art, craft, 3D printing, music, game dev)
+	{Name: "MyPaint", Desc: "Natural brush painting", Cat: "Creative", Sub: "Drawing & painting", Flatpak: "org.mypaint.MyPaint"},
+	{Name: "Pencil2D", Desc: "2D hand-drawn animation", Cat: "Creative", Sub: "Drawing & painting", Flatpak: "org.pencil2d.Pencil2D"},
+	{Name: "Pixelorama", Desc: "Pixel art editor", Cat: "Creative", Sub: "Drawing & painting", Flatpak: "com.orama_interactive.Pixelorama"},
+	{Name: "LibreSprite", Desc: "Pixel art and animation", Cat: "Creative", Sub: "Drawing & painting", Flatpak: "com.github.libresprite.LibreSprite"},
+	{Name: "Rnote", Desc: "Handwritten notes and sketches", Cat: "Creative", Sub: "Drawing & painting", Flatpak: "com.github.flxzt.rnote"},
+	{Name: "Xournal++", Desc: "Write on PDFs with a pen", Cat: "Creative", Sub: "Drawing & painting", Win: "Xournal++.Xournal++", Flatpak: "com.github.xournalpp.xournalpp"},
+	{Name: "Figma", Desc: "UI design", Cat: "Creative", Sub: "Drawing & painting", Win: "Figma.Figma"},
+	{Name: "Darktable", Desc: "RAW photo editing", Cat: "Creative", Sub: "Photo", Win: "darktable.darktable", Flatpak: "org.darktable.Darktable"},
+	{Name: "RawTherapee", Desc: "RAW photo processing", Cat: "Creative", Sub: "Photo", Flatpak: "com.rawtherapee.RawTherapee"},
+	{Name: "digiKam", Desc: "Photo library", Cat: "Creative", Sub: "Photo", Win: "KDE.digiKam", Flatpak: "org.kde.digikam"},
+	{Name: "Upscayl", Desc: "AI image upscaler", Cat: "Creative", Sub: "Photo", Win: "Upscayl.Upscayl", Flatpak: "org.upscayl.Upscayl"},
+	{Name: "Scribus", Desc: "Posters, flyers, magazines", Cat: "Creative", Sub: "Photo", Flatpak: "net.scribus.Scribus"},
+	{Name: "FreeCAD", Desc: "Parametric 3D CAD", Cat: "Creative", Sub: "3D, CAD & printing", Win: "FreeCAD.FreeCAD", Flatpak: "org.freecad.FreeCAD"},
+	{Name: "OpenSCAD", Desc: "3D models from code", Cat: "Creative", Sub: "3D, CAD & printing", Win: "OpenSCAD.OpenSCAD", Flatpak: "org.openscad.OpenSCAD"},
+	{Name: "LibreCAD", Desc: "2D CAD drawings", Cat: "Creative", Sub: "3D, CAD & printing", Win: "LibreCAD.LibreCAD", Flatpak: "org.librecad.librecad"},
+	{Name: "Sweet Home 3D", Desc: "Plan rooms and furniture", Cat: "Creative", Sub: "3D, CAD & printing", Win: "eTeks.SweetHome3D", Flatpak: "com.sweethome3d.Sweethome3d"},
+	{Name: "Blockbench", Desc: "Low-poly / Minecraft models", Cat: "Creative", Sub: "3D, CAD & printing", Win: "JannisX11.Blockbench", Flatpak: "net.blockbench.Blockbench"},
+	{Name: "PrusaSlicer", Desc: "3D printer slicer", Cat: "Creative", Sub: "3D, CAD & printing", Win: "Prusa3D.PrusaSlicer", Flatpak: "com.prusa3d.PrusaSlicer"},
+	{Name: "OrcaSlicer", Desc: "Slicer for Bambu/Voron/most printers", Cat: "Creative", Sub: "3D, CAD & printing", Win: "SoftFever.OrcaSlicer", Flatpak: "com.orcaslicer.OrcaSlicer"},
+	{Name: "Bambu Studio", Desc: "Bambu Lab printers", Cat: "Creative", Sub: "3D, CAD & printing", Win: "Bambulab.Bambustudio", Flatpak: "com.bambulab.BambuStudio"},
+	{Name: "UltiMaker Cura", Desc: "Classic slicer", Cat: "Creative", Sub: "3D, CAD & printing", Flatpak: "com.ultimaker.cura"},
+	{Name: "MuseScore", Desc: "Sheet music", Cat: "Creative", Sub: "Music production", Win: "Musescore.Musescore", Flatpak: "org.musescore.MuseScore"},
+	{Name: "Ardour", Desc: "Pro audio workstation", Cat: "Creative", Sub: "Music production", Flatpak: "org.ardour.Ardour"},
+	{Name: "REAPER", Desc: "Lightweight DAW", Cat: "Creative", Sub: "Music production", Win: "Cockos.REAPER"},
+	{Name: "Mixxx", Desc: "DJ software", Cat: "Creative", Sub: "Music production", Win: "Mixxx.Mixxx", Flatpak: "org.mixxx.Mixxx"},
+	{Name: "Godot", Desc: "Open-source game engine", Cat: "Creative", Sub: "Game dev", Win: "GodotEngine.GodotEngine", Flatpak: "org.godotengine.Godot"},
+	{Name: "Unity Hub", Desc: "Unity game engine", Cat: "Creative", Sub: "Game dev", Win: "Unity.UnityHub", Flatpak: "com.unity.UnityHub"},
+	{Name: "Tiled", Desc: "2D level/map editor", Cat: "Creative", Sub: "Game dev", Flatpak: "org.mapeditor.Tiled"},
+
+	// ───── Open-source tools & hardware
+	{Name: "WinDirStat", Desc: "See what fills your disk", Cat: "Utilities", Sub: "Disk space", Win: "WinDirStat.WinDirStat", Choco: "windirstat"},
+	{Name: "WizTree", Desc: "Very fast disk space viewer", Cat: "Utilities", Sub: "Disk space", Win: "AntibodySoftware.WizTree", Choco: "wiztree"},
+	{Name: "Czkawka", Desc: "Find duplicate and junk files", Cat: "Utilities", Sub: "Disk space", Flatpak: "com.github.qarmin.czkawka"},
+	{Name: "Disk Usage Analyzer", Desc: "GNOME disk space map", Cat: "Utilities", Sub: "Disk space", Flatpak: "org.gnome.baobab"},
+	{Name: "Filelight", Desc: "KDE disk space rings", Cat: "Utilities", Sub: "Disk space", Flatpak: "org.kde.filelight"},
+	{Name: "CopyQ", Desc: "Clipboard history", Cat: "Utilities", Sub: "Productivity", Win: "hluk.CopyQ", Flatpak: "com.github.hluk.copyq"},
+	{Name: "Ditto", Desc: "Clipboard history", Cat: "Utilities", Sub: "Productivity", Win: "Ditto.Ditto", Choco: "ditto"},
+	{Name: "Espanso", Desc: "Text expander", Cat: "Utilities", Sub: "Productivity", Win: "Espanso.Espanso"},
+	{Name: "Flow Launcher", Desc: "Spotlight-style launcher", Cat: "Utilities", Sub: "Productivity", Win: "Flow-Launcher.Flow-Launcher"},
+	{Name: "EarTrumpet", Desc: "Per-app volume from the tray", Cat: "Utilities", Sub: "Productivity", Win: "File-New-Project.EarTrumpet"},
+	{Name: "Twinkle Tray", Desc: "Monitor brightness slider", Cat: "Utilities", Sub: "Productivity", Win: "xanderfrangos.twinkletray"},
+	{Name: "f.lux", Desc: "Warmer screen at night", Cat: "Utilities", Sub: "Productivity", Win: "flux.flux"},
+	{Name: "KDE Connect", Desc: "Phone ↔ PC: files, clipboard, notifications", Cat: "Utilities", Sub: "Productivity", Win: "KDE.KDEConnect", Native: "kdeconnect"},
+	{Name: "Lively Wallpaper", Desc: "Animated wallpapers", Cat: "Utilities", Sub: "Productivity", Win: "rocksdanister.LivelyWallpaper"},
+	{Name: "VeraCrypt", Desc: "Encrypted drives", Cat: "Utilities", Sub: "Security & VPN", Win: "IDRIX.VeraCrypt", Choco: "veracrypt"},
+	{Name: "Cryptomator", Desc: "Encrypt your cloud files", Cat: "Utilities", Sub: "Security & VPN", Win: "Cryptomator.Cryptomator", Flatpak: "org.cryptomator.Cryptomator"},
+	{Name: "Portmaster", Desc: "App firewall and privacy", Cat: "Utilities", Sub: "Security & VPN", Win: "Safing.Portmaster"},
+	{Name: "simplewall", Desc: "Simple Windows firewall", Cat: "Utilities", Sub: "Security & VPN", Win: "Henry++.simplewall"},
+	{Name: "Wireshark", Desc: "Network sniffer", Cat: "Dev tools", Sub: "Tools", Win: "WiresharkFoundation.Wireshark", Choco: "wireshark", Flatpak: "org.wireshark.Wireshark"},
+	{Name: "Nmap", Desc: "Network scanner", Cat: "Dev tools", Sub: "Tools", Win: "Insecure.Nmap", Choco: "nmap", Native: "nmap"},
+	{Name: "OpenRGB", Desc: "Control all RGB lights", Cat: "Utilities", Sub: "Hardware", Flatpak: "org.openrgb.OpenRGB"},
+	{Name: "FanControl", Desc: "Custom fan curves", Cat: "Utilities", Sub: "Hardware", Win: "Rem0o.FanControl"},
+	{Name: "LACT", Desc: "AMD/NVIDIA GPU control on Linux", Cat: "Utilities", Sub: "Hardware", Flatpak: "io.github.ilya_zlobintsev.LACT"},
+	{Name: "CoreCtrl", Desc: "AMD GPU/CPU profiles", Cat: "Utilities", Sub: "Hardware", Native: "corectrl", Need: "amd"},
+	{Name: "Piper", Desc: "Gaming mouse setup", Cat: "Utilities", Sub: "Hardware", Flatpak: "org.freedesktop.Piper"},
+	{Name: "Solaar", Desc: "Logitech devices", Cat: "Utilities", Sub: "Hardware", Native: "solaar"},
+	{Name: "Ollama", Desc: "Run AI models locally", Cat: "Utilities", Sub: "Local AI", Win: "Ollama.Ollama"},
+	{Name: "LM Studio", Desc: "Chat with local AI models", Cat: "Utilities", Sub: "Local AI", Win: "ElementLabs.LMStudio"},
+	{Name: "Jan", Desc: "Offline ChatGPT alternative", Cat: "Utilities", Sub: "Local AI", Win: "Jan.Jan", Flatpak: "ai.jan.Jan"},
+	{Name: "Transmission", Desc: "Simple torrent client", Cat: "Utilities", Sub: "Downloads & sync", Win: "Transmission.Transmission", Flatpak: "com.transmissionbt.Transmission"},
+	{Name: "Motrix", Desc: "Fast download manager", Cat: "Utilities", Sub: "Downloads & sync", Win: "agalwood.Motrix", Flatpak: "net.agalwood.Motrix"},
+	{Name: "Parabolic", Desc: "yt-dlp with a GUI", Cat: "Utilities", Sub: "Downloads & sync", Flatpak: "org.nickvision.tubeconverter"},
+	{Name: "Audacious", Desc: "Light music player", Cat: "Media", Sub: "Music", Win: "Audacious.MediaPlayer", Flatpak: "org.atheme.audacious"},
+	{Name: "Open-Shell", Desc: "Classic Start menu", Cat: "Utilities", Sub: "System tools", Win: "Open-Shell.Open-Shell-Menu"},
+	{Name: "ExplorerPatcher", Desc: "Windows 10 taskbar on 11", Cat: "Utilities", Sub: "System tools", Win: "valinet.ExplorerPatcher", Need: "win11"},
+
 	// ───── Beta & nightly (Experimental tab)
 	{Name: "Firefox Nightly", Desc: "Tomorrow's Firefox, today", Cat: "Beta & nightly", Sub: "Browsers", Beta: true, Win: "Mozilla.Firefox.Nightly", AUR: "firefox-nightly-bin"},
 	{Name: "Firefox Developer Edition", Desc: "Firefox for web devs", Cat: "Beta & nightly", Sub: "Browsers", Beta: true, Win: "Mozilla.Firefox.DeveloperEdition", NativeBy: map[string]string{"pacman": "firefox-developer-edition"}},
@@ -228,3 +295,8 @@ var apps = []App{
 	{Name: "Discord Canary", Desc: "Discord's test build", Cat: "Beta & nightly", Sub: "Chat", Beta: true, Win: "Discord.Discord.Canary", AUR: "discord-canary"},
 	{Name: "Discord PTB", Desc: "Discord public test build", Cat: "Beta & nightly", Sub: "Chat", Beta: true, Win: "Discord.Discord.PTB", AUR: "discord-ptb"},
 }
+
+// essentials appear again at the top of the Apps tab: what most fresh PCs need.
+var essentials = []string{"Google Chrome", "Firefox", "VLC", "7-Zip", "Discord", "Steam", "Spotify", "LibreOffice",
+	"Bitwarden", "qBittorrent", "OBS Studio", "Everything", "PowerToys", "ShareX", "Flameshot", "Notepad++",
+	"SumatraPDF", "LocalSend", "Git", "VS Code", "WizTree", "Czkawka", "KDE Connect"}

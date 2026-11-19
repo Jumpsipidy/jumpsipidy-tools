@@ -154,3 +154,21 @@ func TestUISmoke(t *testing.T) {
 var bareSudo = regexp.MustCompile(`(?m)(^|[;&|(]\s*|\b(then|else|do)\s+)sudo\s`)
 
 func stripANSI(s string) string { return ansiRe.ReplaceAllString(s, "") }
+
+// Ticks survive closed groups, and an app shown twice (Essentials) installs once.
+func TestPickedClosedAndDeduped(t *testing.T) {
+	m := newModel()
+	m.sys = SysInfo{PM: "apt", HasFlatpak: true, Tags: map[string]bool{"linux": true}}
+	m.selApps["Google Chrome"] = true
+	m.open["Browsers"], m.open["★ Essentials"] = true, true
+	if n := len(m.picked()); n != 1 {
+		t.Fatalf("open groups: picked %d, want 1", n)
+	}
+	m.open = map[string]bool{}
+	if n := len(m.picked()); n != 1 {
+		t.Fatalf("closed groups: picked %d, want 1", n)
+	}
+	if js := m.buildJobs(); len(js) != 1 || js[0].Key != "Google Chrome" {
+		t.Fatalf("jobs: %+v", js)
+	}
+}

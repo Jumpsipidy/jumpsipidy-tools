@@ -100,14 +100,14 @@ var moreTweaks = []Tweak{
 		Apply: `$SUDO pro config set apt_news=false`, Revert: `$SUDO pro config set apt_news=true`},
 
 	// ─────────────── Tools
-	{ID: "w-winget", OS: "windows", Cat: "Tools", Name: "Install / repair winget", Desc: "Microsoft's official repair (WinGet.Client module)",
+	{ID: "w-winget", Sub: "Repair", OS: "windows", Cat: "Tools", Name: "Install / repair winget", Desc: "Microsoft's official repair (WinGet.Client module)",
 		Apply: `Install-PackageProvider -Name NuGet -Force | Out-Null; Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery; Repair-WinGetPackageManager -AllUsers -Latest -Force; Write-Output 'winget repaired'`},
-	{ID: "w-wingetreset", OS: "windows", Cat: "Tools", Name: "Reset winget sources", Desc: "Fixes most \"winget failed\" errors",
+	{ID: "w-wingetreset", Sub: "Repair", OS: "windows", Cat: "Tools", Name: "Reset winget sources", Desc: "Fixes most \"winget failed\" errors",
 		Apply: `winget source reset --force; winget source update`},
-	{ID: "w-wsl", OS: "windows", Cat: "Tools", Name: "Enable WSL", Desc: "Run Linux inside Windows (reboot after)", Apply: `wsl --install --no-distribution`},
-	{ID: "w-report", OS: "windows", Cat: "Tools", Name: "Save a system report", Desc: "Specs + installed apps to your Desktop",
+	{ID: "w-wsl", Sub: "Other", OS: "windows", Cat: "Tools", Name: "Enable WSL", Desc: "Run Linux inside Windows (reboot after)", Apply: `wsl --install --no-distribution`},
+	{ID: "w-report", Sub: "Other", OS: "windows", Cat: "Tools", Name: "Save a system report", Desc: "Specs + installed apps to your Desktop",
 		Apply: `$f="$([Environment]::GetFolderPath('Desktop'))\jumpsipidy-report.txt"; Get-ComputerInfo | Out-File $f; winget list --accept-source-agreements | Out-File $f -Append; Write-Output "saved $f"`},
-	{ID: "l-repair", OS: "linux", Cat: "Tools", Root: true, Name: "Repair package manager", Desc: "Fix broken installs and stuck locks",
+	{ID: "l-repair", Sub: "Repair", OS: "linux", Cat: "Tools", Root: true, Name: "Repair package manager", Desc: "Fix broken installs and stuck locks",
 		Apply: `case "$PM" in
 apt) $SUDO dpkg --configure -a && $SUDO apt-get -f install -y;;
 pacman) pgrep -x pacman >/dev/null || $SUDO rm -f /var/lib/pacman/db.lck; $SUDO pacman -Syy;;
@@ -115,10 +115,10 @@ dnf) $SUDO dnf clean all && $SUDO dnf makecache;;
 zypper) $SUDO zypper --non-interactive refresh && $SUDO zypper --non-interactive verify;;
 rpm-ostree) $SUDO rpm-ostree cleanup -p;;
 esac; flatpak repair --user 2>/dev/null; true`},
-	{ID: "l-dns", OS: "linux", Cat: "Tools", Name: "Flush DNS", Desc: "Fixes some \"site won't load\" problems", Apply: `resolvectl flush-caches && echo flushed`},
-	{ID: "l-paru", OS: "linux", Cat: "Tools", Need: "pacman !aur", Root: true, Name: "Install paru (AUR helper)", Desc: "Unlocks thousands of AUR apps",
+	{ID: "l-dns", Sub: "Network", OS: "linux", Cat: "Tools", Name: "Flush DNS", Desc: "Fixes some \"site won't load\" problems", Apply: `resolvectl flush-caches && echo flushed`},
+	{ID: "l-paru", Sub: "Other", OS: "linux", Cat: "Tools", Need: "pacman !aur", Root: true, Name: "Install paru (AUR helper)", Desc: "Unlocks thousands of AUR apps",
 		Apply: `$SUDO pacman -S --needed --noconfirm base-devel git && d=$(mktemp -d) && git clone --depth 1 https://aur.archlinux.org/paru-bin.git "$d" && cd "$d" && makepkg -si --noconfirm`},
-	{ID: "l-report", OS: "linux", Cat: "Tools", Name: "Save a system report", Desc: "Specs + packages to ~/jumpsipidy-report.txt",
+	{ID: "l-report", Sub: "Other", OS: "linux", Cat: "Tools", Name: "Save a system report", Desc: "Specs + packages to ~/jumpsipidy-report.txt",
 		Apply: `f=~/jumpsipidy-report.txt; { cat /etc/os-release; uname -a; lscpu 2>/dev/null; lspci 2>/dev/null; free -h; df -h; flatpak list 2>/dev/null; } > $f; echo "saved $f"`},
 
 	// ─────────────── Drivers (Windows)

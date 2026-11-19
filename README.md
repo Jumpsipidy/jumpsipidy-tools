@@ -35,12 +35,13 @@ Want to look around without changing anything? Add `--dry-run`.
 
 ---
 
-## 📦 Apps: 177 of them, always the latest version
+## 📦 Apps: 240 of them, always the latest version
 
 <img src="docs/apps.gif" alt="Ticking apps in subgroups, searching, installing with live progress and an automatic fallback" width="800">
 
-Grouped into categories **and subgroups** (Browsers → Chromium-based / Firefox-based / Privacy, Gaming → Launchers / Tools / Emulators, …),
-**most popular first**.
+Starts with **★ Essentials** (what almost every new PC needs), then categories **and subgroups**, all closed so it's easy to scan:
+Browsers, Media, **Creative** (drawing, pixel art, photo, 3D / CAD / 3D printing, music production, game dev), Communication, Gaming,
+Dev tools, Utilities (disk space, productivity, security, hardware/RGB/fans, local AI, downloads…), Office, Accessibility. Most popular first.
 
 **If one install method fails, it tries the next one automatically:**
 
@@ -61,11 +62,11 @@ A failed batch? Press `r` on the results screen to retry only the failed ones.
 
 | Tab | What's inside |
 |-----|---------------|
-| **Tweaks** | 40 Windows + 21 Linux tweaks with live **ON / OFF**. Tick an ON tweak to **undo** it. `⟳` = needs a reboot. Windows makes a restore point first. |
+| **Tweaks** | 45 Windows + 23 Linux tweaks with live **ON / OFF**. Tick an ON tweak to **undo** it. `⟳` = needs a reboot. Windows makes a restore point first. |
 | **Presets** | 🎮 Gaming · 🧹 Clean install · 🔒 Max privacy · 🐢 Low-end PC · 🐧 Dual-boot friendly |
-| **Drivers** | Detects your GPU (NVIDIA / AMD / Intel) and shows only what fits: NVIDIA driver for your distro, Vulkan + 32-bit for Steam, CPU microcode, firmware, codecs, game runtimes (VC++ / DirectX / .NET), Wine |
-| **Tools** | Update everything, repair the package manager, repair winget, clean caches, SFC / DISM, DNS flush, WSL, system report, install `paru` |
-| **Experimental** | ⚠ Risky FPS tweaks (mitigations off, HVCI off, kernel args…), **remove AI & bloat** (Copilot, Recall, OneDrive, Xbox, Teams, Edge, snap), **beta & nightly apps**. Extra red warning before running. |
+| **Drivers** | Detects your GPU **and the driver in use** (warns when it's over a year old or on nouveau). **"Check if my drivers are up to date"** lists versions and every pending driver update. Then only what fits: NVIDIA driver for your distro, Vulkan + 32-bit for Steam, CPU microcode, firmware, codecs, game runtimes (VC++ / DirectX / .NET), Wine |
+| **Tools** | **Disk cleanup** (29 cleaners: update caches, shader caches, crash dumps, browser/dev caches, old kernels, logs, orphans, plus ⚠ aggressive ones: WinSxS reset, Windows.old, restore points, CompactOS, wipe ~/.cache…, each prints how much it freed), Maintenance, Repair, Network |
+| **Experimental** | 28 Windows + 19 Linux: ⚠ risky FPS tweaks (mitigations, HVCI, core parking, timer resolution, Nagle, kernel args, zram, swap off…), **remove AI & bloat** (Copilot, Recall, Click to Do, OneDrive, Xbox, Teams, Edge, telemetry tasks, snap, Akonadi…), update control, **beta & nightly apps**. Extra red warning before running. |
 | **Settings** | Prefer distro packages over Flatpak · Chocolatey fallback · retries · skip the boot animation |
 | **Debug** | Full system info and a live log of every command and its output (also saved to a file) |
 
@@ -73,7 +74,7 @@ A failed batch? Press `r` on the results screen to retry only the failed ones.
 laptop vs desktop vs VM, AUR helper, Chocolatey, free disk space. Tweaks and drivers that don't fit your PC are hidden.
 
 **Linux support:** Ubuntu, Pop!_OS, Mint, Debian · Fedora · Arch, CachyOS, EndeavourOS, Manjaro (+ AUR via paru/yay) ·
-openSUSE Tumbleweed / Leap · Bazzite, Silverblue and other Fedora Atomic systems.
+openSUSE Tumbleweed / Leap · Bazzite, Silverblue and other Fedora Atomic systems · Void · Alpine · Solus.
 
 Every command is readable in [`catalog.go`](catalog.go) and [`extras.go`](extras.go); apps are in [`apps.go`](apps.go).
 

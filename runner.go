@@ -78,6 +78,9 @@ var pmEnv = map[string][]string{
 	// shortcut: Tumbleweed prefers "zypper dup" for full upgrades; "update" is safe on both TW and Leap.
 	"zypper": {"PMI=zypper --non-interactive install --auto-agree-with-licenses", "PMR=zypper --non-interactive remove",
 		"PMUP=zypper --non-interactive update", "PMU=zypper --non-interactive refresh && zypper --non-interactive update", "PMCLEAN=zypper clean --all"},
+	"xbps":  {"PMI=xbps-install -Sy", "PMR=xbps-remove -Ry", "PMUP=xbps-install -Syu", "PMU=xbps-install -Syu", "PMCLEAN=xbps-remove -Oo"},
+	"apk":   {"PMI=apk add", "PMR=apk del", "PMUP=apk add --upgrade", "PMU=apk update && apk upgrade", "PMCLEAN=apk cache clean"},
+	"eopkg": {"PMI=eopkg install -y", "PMR=eopkg remove -y", "PMUP=eopkg upgrade -y", "PMU=eopkg upgrade -y", "PMCLEAN=eopkg delete-cache"},
 	"rpm-ostree": {"PMI=rpm-ostree install --idempotent --allow-inactive", "PMR=rpm-ostree uninstall",
 		"PMUP=rpm-ostree install --idempotent --allow-inactive", "PMU=rpm-ostree upgrade", "PMCLEAN=rpm-ostree cleanup -bm"},
 }
@@ -174,7 +177,7 @@ echo "installed to $d"`, a.AppImage, s, a.Name)
 }
 
 func tweakJob(t Tweak, revert bool) Job {
-	j := Job{Kind: "apply", Key: t.ID, Script: t.Apply, Root: t.Root, Pct: -1, Name: t.Name, Risky: t.Cat == "Experimental"}
+	j := Job{Kind: "apply", Key: t.ID, Script: t.Apply, Root: t.Root, Pct: -1, Name: t.Name, Risky: t.Cat == "Experimental" || t.Risk}
 	if !t.Toggle() {
 		j.Kind = "tool"
 	} else if revert {
@@ -231,6 +234,12 @@ func scanInstalled(s SysInfo) map[string]bool {
 		listCmd = []string{"rpm", "-qa", "--qf", "%{NAME}\n"}
 	case "pacman":
 		listCmd = []string{"pacman", "-Qq"}
+	case "xbps":
+		listCmd = []string{"sh", "-c", "xbps-query -l | awk '{print $2}' | sed 's/-[^-]*$//'"}
+	case "apk":
+		listCmd = []string{"apk", "info"}
+	case "eopkg":
+		listCmd = []string{"sh", "-c", "eopkg li | awk '{print $1}'"}
 	}
 	pkgs := map[string]bool{}
 	if listCmd != nil {
