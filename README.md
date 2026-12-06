@@ -8,6 +8,7 @@
 Windows and Linux. Keyboard or mouse. Everything animated.
 
 [![release](https://img.shields.io/github/v/release/Jumpsipidy/jumpsipidy-tools?style=for-the-badge&color=a855f7)](https://github.com/Jumpsipidy/jumpsipidy-tools/releases/latest)
+[![case study](https://img.shields.io/badge/Case_Study-jumpsipidy.online-1748d8?style=for-the-badge&logo=googlechrome&logoColor=white)](https://jumpsipidy.online/en/projects/jumpsipidy-tools/)
 ![windows](https://img.shields.io/badge/Windows-10%20%7C%2011-22d3ee?style=for-the-badge&logo=windows)
 ![linux](https://img.shields.io/badge/Linux-Ubuntu%20%7C%20Fedora%20%7C%20Arch-ff4fd8?style=for-the-badge&logo=linux&logoColor=white)
 ![go](https://img.shields.io/badge/made%20with-Go-5b8cff?style=for-the-badge&logo=go&logoColor=white)
@@ -115,3 +116,8 @@ Tweak state and the log live in `~/.config/jumpsipidy/` (Windows: `%APPDATA%\jum
 
 > ⚠️ Tweaks change system settings. Each one shows exactly what it does, most can be undone, and
 > one-way ones are marked `⚠ one-way`. Use `--dry-run` first if you're unsure.
+
+---
+
+Built by **Elijas Damarodas** ([jumpsipidy.online](https://jumpsipidy.online)) · [Read the full case study](https://jumpsipidy.online/en/projects/jumpsipidy-tools/) · [More projects](https://jumpsipidy.online/en/projects/)
+
